@@ -117,3 +117,12 @@ forms are avoided until upstream fixes land:
   a grouped `collect` in a subquery overwrites the `let` it iterates. This is
   fixed on Core `main` but not released. The sales report groups `sales` only
   once and counts each region's rows before grouping them again.
+- [MontFerret/ferret#1156](https://github.com/MontFerret/ferret/issues/1156):
+  reserved words such as `@query` can't be used as parameter names. The
+  directory example uses `@search`.
+- [MontFerret/ferret#1157](https://github.com/MontFerret/ferret/issues/1157):
+  range bounds can't be parenthesized expressions such as `0..(n - 1)`. The
+  matrix example binds the bound with `let` first.
+- [MontFerret/ferret#1158](https://github.com/MontFerret/ferret/issues/1158):
+  `limit` rejects expressions such as `(page - 1) * pageSize`. The catalog
+  example computes the offset first.
