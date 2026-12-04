@@ -1,0 +1,11 @@
+LET sales = [
+  { region: "North", amount: 12 },
+  { region: "South", amount: 8 },
+  { region: "North", amount: 3 }
+]
+
+// Group matching regions and sum their amounts.
+RETURN FOR sale IN sales
+  COLLECT region = sale.region AGGREGATE total = SUM(sale.amount)
+  SORT region ASC
+  RETURN { region: region, total: total }

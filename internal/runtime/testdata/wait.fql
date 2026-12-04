@@ -1,0 +1,2 @@
+// Stay in Ferret's wait operation until the host cancels the invocation.
+RETURN WAITFOR VALUE NONE TIMEOUT 1h EVERY 20ms

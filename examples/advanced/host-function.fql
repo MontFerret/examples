@@ -1,0 +1,2 @@
+// DEMO::GREET is registered by the Go application.
+RETURN DEMO::GREET("Ferret")
