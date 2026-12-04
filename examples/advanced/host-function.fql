@@ -1,0 +1,2 @@
+// The Go application registers demo::greet.
+return demo::greet("Ferret")

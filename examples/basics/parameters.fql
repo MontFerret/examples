@@ -1,0 +1,2 @@
+// Supply name with --param name=Ada.
+return { name: @name, greeting: "Hello, " + @name + "!" }
