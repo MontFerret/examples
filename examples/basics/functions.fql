@@ -1,0 +1,28 @@
+// Define reusable calculations with user-defined functions and compose them.
+let vatPercent = 20
+
+// An arrow function returns a single expression.
+func percentOf(amount, percent) => amount * percent / 100
+
+// A function can read bindings from the enclosing scope.
+func withVat(amount) => amount + percentOf(amount, vatPercent)
+
+// A block function can declare local bindings and nested helpers.
+func discounted(amount, percent) {
+  func clampPercent(value) => math::clamp(value, 0, 50)
+
+  let rate = clampPercent(percent)
+  return amount - percentOf(amount, rate)
+}
+
+// Compose small functions into a larger calculation.
+func finalPrice(amount, discountPercent) => withVat(discounted(amount, discountPercent))
+
+return {
+  vat: withVat(100),
+  discounted: discounted(200, 10),
+  // The nested helper caps the discount at 50%.
+  capped: discounted(200, 80),
+  final: finalPrice(200, 10),
+  prices: (for amount in [50, 120] return finalPrice(amount, 25))
+}

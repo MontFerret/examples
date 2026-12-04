@@ -1,0 +1,34 @@
+// Rank students who pass an exam.
+// Run with --param passMark=60.
+let students = [
+  { name: "Ada", scores: [92, 88, 95] },
+  { name: "Brian", scores: [55, 61, 48] },
+  { name: "Chen", scores: [78, 85, 80] },
+  { name: "Dana", scores: [88, 95, 92] },
+  { name: "Eli", scores: [61, 70, 58] }
+]
+
+// Project each student with a computed average and keep those who pass.
+let passing = (
+  for student in students
+    let average = math::mean(student.scores)
+    filter average >= @passMark
+    // Sort by average, then by name to break ties deterministically.
+    sort average desc, student.name asc
+    return { name: student.name, average: average, best: math::max(student.scores) }
+)
+
+// The loop counter gives each row its zero-based position in the sorted order.
+return for student, index in passing
+  return {
+    rank: index + 1,
+    name: student.name,
+    average: math::round(student.average),
+    best: student.best,
+    grade: match {
+      when student.average >= 90 => "A",
+      when student.average >= 80 => "B",
+      when student.average >= 70 => "C",
+      _ => "D",
+    }
+  }

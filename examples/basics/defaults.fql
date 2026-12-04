@@ -1,0 +1,25 @@
+// Combine application defaults with optional user overrides.
+// Run with --param 'overrides={"theme":"dark","notifications":{"email":false}}'.
+let defaults = {
+  theme: "light",
+  language: "en",
+  pageSize: 20,
+  notifications: { email: true, sms: false }
+}
+let overrides = @overrides
+
+// A missing property reads as none, and ?? falls back only for none.
+let pageSize = overrides.pageSize ?? defaults.pageSize
+
+// Optional chaining stops at none instead of failing on a nested read.
+let firstShortcut = overrides?.shortcuts?.[0] ?? "ctrl+k"
+let emailEnabled = overrides?.notifications?.email ?? defaults.notifications.email
+
+return {
+  pageSize: pageSize,
+  firstShortcut: firstShortcut,
+  emailEnabled: emailEnabled,
+  // object::merge_deep keeps nested defaults that the overrides leave out.
+  settings: object::merge_deep(defaults, overrides),
+  missing: overrides.timezone
+}

@@ -1,0 +1,41 @@
+// Search a directory and group the matches by department.
+// Run with --param search=an. Matching ignores case.
+let employees = [
+  { name: "Ada Lovelace", department: "Engineering", title: "Principal Engineer", phone: "555-0101" },
+  { name: "Alan Turing", department: "Research", title: "Scientist", phone: "555-0102" },
+  { name: "Grace Hopper", department: "Engineering", title: "Engineering Manager", phone: "555-0103" },
+  { name: "Joan Clarke", department: "Research", title: "Analyst", phone: "unlisted" },
+  { name: "Katherine Johnson", department: "Research", title: "Mathematician", phone: "555-0105" },
+  { name: "Margaret Hamilton", department: "Engineering", title: "Director", phone: "555-0106" },
+  { name: "Dennis Ritchie", department: "Platform", title: "Engineer", phone: "555-0107" }
+]
+
+// like matches a whole string against a glob pattern. * matches any sequence of characters.
+let pattern = "*" + lower(@search) + "*"
+
+let groups = (
+  for employee in employees
+    filter lower(employee.name) like pattern or lower(employee.title) like pattern
+    collect department = employee.department into members = {
+      name: employee.name,
+      title: employee.title,
+      // A regular expression checks that the phone number is present and well formed.
+      reachable: employee.phone =~ "^555-[0-9]{4}$"
+    }
+    sort department
+    return { department: department, members: members }
+)
+
+return {
+  search: @search,
+  matches: math::sum((for group in groups return collections::count(group.members))),
+  departments: (
+    for group in groups
+      return {
+        department: group.department,
+        count: collections::count(group.members),
+        // Sort each group's members by name.
+        members: (for member in group.members sort member.name return member)
+      }
+  )
+}

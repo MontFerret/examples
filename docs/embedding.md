@@ -74,7 +74,10 @@ Wire-owned cleanup before releasing the engine.
 Put an independent script under the closest category in `examples/` and
 link it in the README with any required parameters. For a multi-file example,
 use a directory with a documented entry file such as `main.fql` and put assets
-beside it or below it. Adding scripts and fixtures requires no Go changes.
+beside it or below it. Adding scripts and fixtures requires no Go changes to
+the runtime. Add a case with independently written expected JSON to the
+example tests in `internal/cli`, and document the example in its category
+README.
 
 For future HTTP servers, event-driven examples, or browser workflows, document
 their external requirements, which host modules they need, how to stop them,

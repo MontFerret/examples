@@ -1,0 +1,55 @@
+// Summarize sales by region and product with grouping and aggregation.
+let sales = [
+  { region: "North", product: "Coffee", units: 12, unitPrice: 4 },
+  { region: "North", product: "Tea", units: 5, unitPrice: 3 },
+  { region: "South", product: "Coffee", units: 8, unitPrice: 4 },
+  { region: "North", product: "Coffee", units: 6, unitPrice: 4 },
+  { region: "South", product: "Juice", units: 10, unitPrice: 5 },
+  { region: "South", product: "Tea", units: 4, unitPrice: 3 },
+  { region: "East", product: "Coffee", units: 3, unitPrice: 4 }
+]
+
+// collect aggregate without group keys produces a single summary row.
+let totals = arrays::first((
+  for sale in sales
+    collect aggregate units = sum(sale.units), revenue = sum(sale.units * sale.unitPrice), orders = count(sale)
+    return { units: units, revenue: revenue, orders: orders }
+))
+
+// Group by region and keep each group's rows with into.
+let regions = (
+  for sale in sales
+    collect region = sale.region into rows = sale
+    let orders = collections::count(rows)
+
+    // Group the region's rows again to break revenue down by product.
+    let products = (
+      for row in rows
+        collect product = row.product
+        aggregate units = sum(row.units), revenue = sum(row.units * row.unitPrice)
+        sort revenue desc, product
+        return { product: product, units: units, revenue: revenue }
+    )
+    let revenue = math::sum(products[*].revenue)
+
+    sort revenue desc
+    return {
+      region: region,
+      orders: orders,
+      revenue: revenue,
+      // Integer percentages keep the report exact and easy to read.
+      sharePercent: math::round(revenue * 100 / totals.revenue),
+      topProduct: products[0].product,
+      products: products
+    }
+)
+
+// with count into counts the rows in each group.
+let productReach = (
+  for line in arrays::flatten(regions[*].products)
+    collect product = line.product with count into regionCount
+    sort regionCount desc, product
+    return { product: product, regions: regionCount }
+)
+
+return { totals: totals, regions: regions, productReach: productReach }

@@ -1,0 +1,34 @@
+// Keep calculations running when individual inputs are invalid.
+let readings = [
+  { sensor: "a", total: "120", samples: 4 },
+  { sensor: "b", total: "96", samples: 0 },
+  { sensor: "c", total: "n/a", samples: 3 },
+  { sensor: "d", total: "45", samples: 5 }
+]
+
+// Division fails for zero samples and for a total that is not a number.
+func average(total, samples) => total / samples
+
+let results = (
+  for reading in readings
+    // on error return replaces a failed call with a fallback value.
+    let total = to_int(reading.total) on error return none
+
+    return {
+      sensor: reading.sensor,
+      total: total,
+      // The postfix ? operator turns a failure into none.
+      average: average(total, reading.samples)?
+    }
+)
+
+let valid = (for result in results filter result.average != none return result.average)
+
+return {
+  results: results,
+  validCount: collections::count(valid),
+  // A recovery tail on a whole subquery replaces it when any iteration fails.
+  strictAverages: (for reading in readings return to_int(reading.total) / reading.samples) on error return none,
+  // Protecting each calculation keeps the values that succeeded.
+  lenientTotal: math::sum(valid)
+}

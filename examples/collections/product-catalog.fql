@@ -1,0 +1,42 @@
+// Browse a catalog with distinct values, sorting, and pagination.
+// Run with --param page=2 --param pageSize=3. Pages start at 1.
+let products = [
+  { sku: "p01", name: "Desk lamp", category: "Lighting", price: 35 },
+  { sku: "p02", name: "Office chair", category: "Furniture", price: 149 },
+  { sku: "p03", name: "Monitor arm", category: "Accessories", price: 59 },
+  { sku: "p04", name: "Standing desk", category: "Furniture", price: 399 },
+  { sku: "p05", name: "Cable tray", category: "Accessories", price: 19 },
+  { sku: "p06", name: "Floor lamp", category: "Lighting", price: 89 },
+  { sku: "p07", name: "Bookshelf", category: "Furniture", price: 129 },
+  { sku: "p08", name: "Desk mat", category: "Accessories", price: 25 }
+]
+
+// return distinct removes duplicate values from the result.
+let categories = (
+  for product in products
+    sort product.category
+    return distinct product.category
+)
+
+let page = @page
+let pageSize = @pageSize
+// limit accepts values, variables, and parameters, so compute the offset first.
+let offset = (page - 1) * pageSize
+
+// limit offset, count selects one page from the sorted results.
+let items = (
+  for product in products
+    sort product.price desc, product.name
+    limit offset, pageSize
+    return { sku: product.sku, name: product.name, price: product.price }
+)
+
+let total = collections::count(products)
+
+return {
+  categories: categories,
+  page: page,
+  pageSize: pageSize,
+  totalPages: math::ceil(total / pageSize),
+  items: items
+}

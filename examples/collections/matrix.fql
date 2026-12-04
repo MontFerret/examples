@@ -1,0 +1,46 @@
+// Transform two-dimensional data with nested iteration.
+let a = [
+  [1, 2, 3],
+  [4, 5, 6]
+]
+let b = [
+  [7, 8],
+  [9, 10],
+  [11, 12]
+]
+
+// The loop counter supplies each column index of the first row.
+func transpose(m) => (
+  for _, j in m[0]
+    return (for row in m return row[j])
+)
+
+// Each result cell is the dot product of a row of x and a column of y.
+func dot(left, right) => math::sum((for value, k in left return value * right[k]))
+
+func multiply(x, y) => (
+  for row in x
+    return (for column in transpose(y) return dot(row, column))
+)
+
+// An inclusive range drives a square matrix of a given size.
+func identity(size) {
+  let last = size - 1
+  return (for i in 0..last return (for j in 0..last return i == j ? 1 : 0))
+}
+
+return {
+  size: [collections::count(a), collections::count(a[0])],
+  transposed: transpose(a),
+  product: multiply(a, b),
+  rowSums: (for row in a return math::sum(row)),
+  columnSums: (for column in transpose(a) return math::sum(column)),
+  // Nested loops with counters visit every cell with its coordinates.
+  cells: (
+    for row, i in a
+      for value, j in row
+        filter value % 2 == 0
+        return { row: i, column: j, value: value }
+  ),
+  identity: identity(3)
+}

@@ -1,0 +1,55 @@
+// Walk an organization chart with recursive functions.
+let org = {
+  name: "Grace",
+  title: "CEO",
+  reports: [
+    {
+      name: "Alan",
+      title: "CTO",
+      reports: [
+        { name: "Ada", title: "Engineer", reports: [] },
+        {
+          name: "Linus",
+          title: "Engineering Manager",
+          reports: [{ name: "Ken", title: "Engineer", reports: [] }]
+        }
+      ]
+    },
+    { name: "Barbara", title: "CFO", reports: [] }
+  ]
+}
+
+// Each function stops at an employee without reports.
+func headcount(employee) => 1 + math::sum((for report in employee.reports return headcount(report)))
+
+func depth(employee) => match collections::count(employee.reports) {
+  0 => 1,
+  _ => 1 + math::max((for report in employee.reports return depth(report))),
+}
+
+// Return the management chain from the root down to the named employee.
+func chainTo(employee, name) {
+  let paths = (
+    for report in employee.reports
+      let path = chainTo(report, name)
+      filter path != none
+      return path
+  )
+
+  return employee.name == name ? [employee.name] : (
+    collections::count(paths) > 0 ? arrays::concat([employee.name], arrays::first(paths)) : none
+  )
+}
+
+// Flatten the tree into rows that record each employee's level.
+func flatten(employee, level) => arrays::concat(
+  [{ name: employee.name, title: employee.title, level: level }],
+  arrays::flatten((for report in employee.reports return flatten(report, level + 1)))
+)
+
+return {
+  headcount: headcount(org),
+  depth: depth(org),
+  chainToKen: chainTo(org, "Ken"),
+  directory: flatten(org, 0)
+}

@@ -1,0 +1,29 @@
+// Calculate a shopping cart total from a tax rate parameter.
+// Run with --param taxPercent=8. Prices are integer cents to keep arithmetic exact.
+let cart = [
+  { sku: "notebook", name: "Notebook", unitPrice: 450, quantity: 3 },
+  { sku: "pen", name: "Gel pen", unitPrice: 199, quantity: 4 },
+  { sku: "bag", name: "Tote bag", unitPrice: 1299, quantity: 1 }
+]
+
+// Project each item into a line with its own computed total.
+let lines = (
+  for item in cart
+    return {
+      sku: item.sku,
+      quantity: item.quantity,
+      lineTotal: item.unitPrice * item.quantity
+    }
+)
+
+let subtotal = math::sum(lines[*].lineTotal)
+// Round tax to whole cents.
+let tax = math::round(subtotal * @taxPercent / 100)
+
+return {
+  lines: lines,
+  itemCount: math::sum(cart[*].quantity),
+  subtotal: subtotal,
+  tax: tax,
+  total: subtotal + tax
+}
