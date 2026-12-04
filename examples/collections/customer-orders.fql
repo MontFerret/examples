@@ -1,0 +1,50 @@
+// Join independent collections of customers, orders, and products.
+let customers = [
+  { id: 1, name: "Ada", city: "London" },
+  { id: 2, name: "Brian", city: "Paris" },
+  { id: 3, name: "Chen", city: "London" }
+]
+
+let products = [
+  { sku: "kb", name: "Keyboard", price: 45 },
+  { sku: "ms", name: "Mouse", price: 20 },
+  { sku: "mn", name: "Monitor", price: 180 }
+]
+
+let orders = [
+  { id: 101, customerId: 1, sku: "kb", quantity: 1 },
+  { id: 102, customerId: 2, sku: "mn", quantity: 2 },
+  { id: 103, customerId: 1, sku: "ms", quantity: 3 },
+  { id: 104, customerId: 1, sku: "mn", quantity: 1 }
+]
+
+// An inner join pairs every order with its customer and product.
+let orderLines = (
+  for order in orders
+    sort order.id
+    for customer in customers
+      filter customer.id == order.customerId
+      for product in products
+        filter product.sku == order.sku
+        return {
+          order: order.id,
+          customer: customer.name,
+          product: product.name,
+          amount: product.price * order.quantity
+        }
+)
+
+// A correlated subquery keeps customers without orders, like a left join.
+let summaries = (
+  for customer in customers
+    let spent = (for line in orderLines filter line.customer == customer.name return line.amount)
+    sort customer.name
+    return {
+      customer: customer.name,
+      city: customer.city,
+      orders: collections::count(spent),
+      spent: math::sum(spent)
+    }
+)
+
+return { orderLines: orderLines, summaries: summaries }

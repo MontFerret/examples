@@ -21,14 +21,21 @@ deadline.
 
 ## Examples
 
-| Category | Example | Demonstrates |
-| --- | --- | --- |
-| Basics | [hello.fql](examples/basics/hello.fql) | Returning a value |
-| Basics | [parameters.fql](examples/basics/parameters.fql) | Reading `@name` with `--param name=Ada` |
-| Data | [filter.fql](examples/data/filter.fql) | Filtering, sorting, and projecting a collection |
-| Data | [group.fql](examples/data/group.fql) | Grouping records and summing values |
-| Data | [csv/main.fql](examples/data/csv/main.fql) | Reading a sibling file and decoding CSV |
-| Advanced | [host-function.fql](examples/advanced/host-function.fql) | Calling the host function `demo::greet` |
+The examples form a learning path. Each category README explains what an
+example teaches, its parameters, and its expected output.
+
+1. [Basics](examples/basics/README.md): values and parameters, a shopping
+   cart, pattern matching, defaults, functions, recursion, error handling, and
+   mutable state.
+2. Data: [filter.fql](examples/data/filter.fql) and
+   [group.fql](examples/data/group.fql) introduce filtering, sorting, and
+   grouping.
+3. [Collections](examples/collections/README.md): ranking, joins, grouped
+   reports, pagination, normalization, search, and matrices.
+4. Files: [csv/main.fql](examples/data/csv/main.fql) reads a sibling file and
+   decodes CSV.
+5. Embedding: [host-function.fql](examples/advanced/host-function.fql) calls the
+   host function `demo::greet`.
 
 Pass any source file to `run` using a relative or absolute path. Relative FQL
 file reads resolve from the script's directory, so you can keep assets beside

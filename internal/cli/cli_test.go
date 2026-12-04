@@ -15,19 +15,27 @@ import (
 )
 
 func TestStarterExamples(t *testing.T) {
-	const examples = "../../examples"
-	cases := []struct {
-		file string
-		args []string
-		want string
-	}{
+	runExamples(t, []exampleCase{
 		{"basics/hello.fql", nil, `"Hello, world!"`},
 		{"basics/parameters.fql", []string{"--param", "name=Ada"}, `{"name":"Ada","greeting":"Hello, Ada!"}`},
 		{"data/filter.fql", nil, `[{"item":"Pencil","price":2},{"item":"Notebook","price":8}]`},
 		{"data/group.fql", nil, `[{"region":"North","total":15},{"region":"South","total":8}]`},
 		{"data/csv/main.fql", nil, `[{"item":"Notebook","quantity":12},{"item":"Pencil","quantity":30}]`},
 		{"advanced/host-function.fql", nil, `"Hello, Ferret!"`},
-	}
+	})
+}
+
+// exampleCase runs a committed example with its documented parameters and
+// compares the result with an independently written JSON value.
+type exampleCase struct {
+	file string
+	args []string
+	want string
+}
+
+func runExamples(t *testing.T, cases []exampleCase) {
+	t.Helper()
+	const examples = "../../examples"
 	for _, tc := range cases {
 		t.Run(tc.file, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer

@@ -1,0 +1,33 @@
+// Choose a customer discount with match expressions.
+// Run with --param 'customer={"name":"Ada","tier":"gold","years":4,"orders":12}'.
+let customer = @customer
+
+// Object patterns test the shape of a value and bind the parts they name.
+// Arms are tried in order, and a when guard refines a pattern.
+let tierDiscount = match customer {
+  { tier: "gold", years: years } when years >= 3 => 15,
+  { tier: "gold" } => 10,
+  { tier: "silver" } => 5,
+  _ => 0,
+}
+
+// A guard-only match chooses the first condition that holds.
+let volumeBonus = match {
+  when customer.orders >= 20 => 5,
+  when customer.orders >= 10 => 2,
+  _ => 0,
+}
+
+// Literal patterns compare a value directly.
+let label = match tierDiscount + volumeBonus {
+  0 => "standard pricing",
+  total when total >= 15 => "premium discount",
+  _ => "loyalty discount",
+}
+
+return {
+  name: customer.name,
+  discountPercent: tierDiscount + volumeBonus,
+  label: label,
+  freeShipping: customer.tier == "gold" ? true : customer.orders >= 20
+}

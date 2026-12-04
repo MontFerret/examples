@@ -1,0 +1,59 @@
+// Normalize nested, inconsistent records into flat tables.
+let imports = [
+  {
+    customer: "  Ada Lovelace ",
+    email: "ADA@Example.com",
+    orders: [
+      { id: "A-1", items: [{ sku: "kb ", qty: 1 }, { sku: "MS", qty: 2 }] },
+      { id: "A-2", items: [{ sku: "mn", qty: 1 }] }
+    ]
+  },
+  {
+    customer: "Brian Kernighan",
+    email: " brian@example.com",
+    orders: [{ id: "B-1", items: [{ sku: "Kb", qty: 3 }] }]
+  },
+  { customer: "Chen Wei", email: "chen@EXAMPLE.com", orders: [] }
+]
+
+// Clean string fields consistently with small reusable functions.
+func normalizeEmail(value) => lower(trim(value))
+func normalizeSku(value) => upper(trim(value))
+
+// Project a flat customer table.
+let customers = (
+  for record in imports
+    return {
+      name: trim(record.customer),
+      email: normalizeEmail(record.email),
+      orderCount: collections::count(record.orders)
+    }
+)
+
+// Nested iteration flattens customer -> order -> item into one row per item.
+let lineItems = (
+  for record in imports
+    for order in record.orders
+      for item in order.items
+        return {
+          email: normalizeEmail(record.email),
+          orderId: order.id,
+          sku: normalizeSku(item.sku),
+          quantity: item.qty
+        }
+)
+
+// Reshape nested data into an object keyed by order id.
+let itemsByOrder = object::from_entries(
+  arrays::flatten((
+    for record in imports
+      return (for order in record.orders return [order.id, (for item in order.items return normalizeSku(item.sku))])
+  ))
+)
+
+return {
+  customers: customers,
+  lineItems: lineItems,
+  itemsByOrder: itemsByOrder,
+  skus: arrays::sorted(arrays::unique(lineItems[*].sku))
+}

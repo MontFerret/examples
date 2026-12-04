@@ -1,0 +1,44 @@
+// Simulate a week of inventory with var bindings and while loops.
+// let bindings are immutable. var bindings can be reassigned.
+let dailyDemand = [6, 9, 4, 13, 7, 8, 5]
+let reorderPoint = 10
+let batchSize = 25
+
+var stock = 30
+var day = 0
+var restocks = 0
+
+// for while checks its condition before each pass and collects each returned value.
+let ledger = (
+  for while day < collections::count(dailyDemand)
+    let demand = dailyDemand[day]
+    let shipped = math::min([demand, stock])
+    stock -= shipped
+
+    // Restock at the end of the day when stock reaches the reorder point.
+    let restocked = stock <= reorderPoint
+    stock += restocked ? batchSize : 0
+    restocks += restocked ? 1 : 0
+    day += 1
+
+    return { day: day, demand: demand, shipped: shipped, unmet: demand - shipped, closingStock: stock }
+)
+
+// for do while checks its condition after each pass, so it always runs once.
+// Order at least one batch, then keep ordering until the forecast is covered.
+let forecast = 60
+var ordered = 0
+let orders = (
+  for do while stock + ordered < forecast
+    ordered += batchSize
+    return ordered
+)
+
+return {
+  ledger: ledger,
+  restocks: restocks,
+  closingStock: stock,
+  unmetDemand: math::sum(ledger[*].unmet),
+  nextWeekOrders: orders,
+  projectedStock: stock + ordered
+}
