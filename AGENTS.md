@@ -5,6 +5,7 @@ Use published Native Ferret, Unified API, Wire, and Contrib APIs. Keep runtime
 composition in `internal/runtime`, command handling in `internal/cli`, and the
 FQL examples independent of Go registration.
 
+Use lowercase FQL keywords and function names in examples, tests, and docs.
 Keep examples deterministic and self-contained. Place relative assets beside
 the entry script or below its directory. Include an invocation and required
 parameters in the README. Explain host services and lifetime decisions in the

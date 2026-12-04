@@ -26,7 +26,7 @@ func New(root string, log io.Writer, options ...ferret.Option) (*ferret.Engine, 
 		ferret.WithLog(log),
 		ferret.WithModules(csvmodule.New(), yamlmodule.New()),
 		ferret.WithFunctionsRegistrar(func(ns value.Namespace) {
-			ns.Namespace("DEMO").Function().A1().Add("GREET", greet)
+			ns.Namespace("demo").Function().A1().Add("greet", greet)
 		}),
 	}
 

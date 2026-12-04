@@ -47,7 +47,7 @@ func TestStarterExamples(t *testing.T) {
 
 func TestRunParameters(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "parameters.fql")
-	code := `RETURN [@number, @object, @flag, @empty, @replaced, @raw, @nilValue, @quoted]`
+	code := `return [@number, @object, @flag, @empty, @replaced, @raw, @nilValue, @quoted]`
 	if err := os.WriteFile(path, []byte(code), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -70,8 +70,8 @@ func TestRunFailures(t *testing.T) {
 	compilePath := filepath.Join(dir, "compile.fql")
 	runtimePath := filepath.Join(dir, "runtime.fql")
 	for path, text := range map[string]string{
-		compilePath: "RETURN [1,,2]\n",
-		runtimePath: "RETURN DEMO::GREET(12)\n",
+		compilePath: "return [1,,2]\n",
+		runtimePath: "return demo::greet(12)\n",
 	} {
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
@@ -90,8 +90,8 @@ func TestRunFailures(t *testing.T) {
 		{"empty key", []string{"run", runtimePath, "--param", " =1"}, []string{"nonempty key"}},
 		{"negative timeout", []string{"run", runtimePath, "--timeout=-1s"}, []string{"--timeout must be zero or positive"}},
 		{"wire address without wire", []string{"run", runtimePath, "--wire-addr", "localhost:0"}, []string{"--wire-addr requires --wire"}},
-		{"compile", []string{"run", compilePath}, []string{compilePath, "RETURN [1,,2]", "^"}},
-		{"terminal execution", []string{"run", runtimePath}, []string{runtimePath, "invalid argument type", "DEMO::GREET(12)", "^"}},
+		{"compile", []string{"run", compilePath}, []string{compilePath, "return [1,,2]", "^"}},
+		{"terminal execution", []string{"run", runtimePath}, []string{runtimePath, "invalid argument type", "demo::greet(12)", "^"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var stdout bytes.Buffer

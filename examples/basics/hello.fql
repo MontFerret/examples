@@ -1,2 +1,2 @@
 // A query can return a single value.
-RETURN "Hello, world!"
+return "Hello, world!"

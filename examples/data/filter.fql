@@ -1,11 +1,11 @@
-LET products = [
+let products = [
   { name: "Notebook", price: 8, inStock: true },
   { name: "Pencil", price: 2, inStock: true },
   { name: "Marker", price: 4, inStock: false }
 ]
 
 // Select in-stock products and project the fields we need.
-RETURN FOR product IN products
-  FILTER product.inStock
-  SORT product.price ASC
-  RETURN { item: product.name, price: product.price }
+return for product in products
+  filter product.inStock
+  sort product.price asc
+  return { item: product.name, price: product.price }

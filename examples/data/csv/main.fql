@@ -1,4 +1,4 @@
 // The runner makes this directory the local session's filesystem root.
-LET data = IO::FS::READ("inventory.csv")
-RETURN FOR row IN CSV::DECODE_STREAM(data, { inferTypes: true })
-  RETURN row
+let data = io::fs::read("inventory.csv")
+return for row in csv::decode_stream(data, { inferTypes: true })
+  return row

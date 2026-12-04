@@ -8,7 +8,7 @@ registers the published CSV and YAML Contrib modules through `WithModules`.
 Both module constructors return Native modules that register their own
 namespaces during engine bootstrap.
 
-`WithFunctionsRegistrar` adds `DEMO::GREET` to the same library. The function
+`WithFunctionsRegistrar` adds `demo::greet` to the same library. The function
 receives the invocation context and a Ferret value. It checks cancellation,
 validates the argument as a string, and returns a Ferret string or an error. A
 function that uses a host service should pass this context into its I/O and

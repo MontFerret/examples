@@ -41,7 +41,7 @@ func TestRunReportsEncodingAndCleanupFailures(t *testing.T) {
 		}
 	})
 
-	data, err := RunFile(t.Context(), engine, writeQuery(t, t.TempDir(), "RETURN 42"), nil)
+	data, err := RunFile(t.Context(), engine, writeQuery(t, t.TempDir(), "return 42"), nil)
 	if data != nil || !errors.Is(err, encodeErr) || !errors.Is(err, sessionErr) || !errors.Is(err, planErr) {
 		t.Fatalf("RunFile = %q, %v", data, err)
 	}
@@ -56,7 +56,7 @@ func TestLocalSessionFilesystemIsReadOnly(t *testing.T) {
 	if err := os.MkdirAll(scriptDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	path := writeQuery(t, scriptDir, `RETURN IO::FS::WRITE("unexpected.txt", "data")`)
+	path := writeQuery(t, scriptDir, `return io::fs::write("unexpected.txt", "data")`)
 	engine := openEngine(t, root)
 	if _, err := RunFile(t.Context(), engine, path, nil); err == nil {
 		t.Fatal("expected the session override to inherit the read-only policy")
@@ -68,7 +68,7 @@ func TestLocalSessionFilesystemIsReadOnly(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(scriptDir, "data.yml"), []byte("local: true"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	path = writeQuery(t, scriptDir, `RETURN YAML::DECODE(IO::FS::READ("data.yml"))`)
+	path = writeQuery(t, scriptDir, `return yaml::decode(io::fs::read("data.yml"))`)
 	data, err := RunFile(t.Context(), engine, path, nil)
 	if err != nil || string(data) != `{"local":true}` {
 		t.Fatalf("example-local asset read = %q, %v", data, err)

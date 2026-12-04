@@ -68,7 +68,7 @@ func TestWireSharesRuntimeAndServesDebugger(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine := openEngine(t, root)
-	query := `RETURN [LENGTH(@numbers), CSV::DECODE("name\nAda"), YAML::DECODE(IO::FS::READ("settings.yaml")), DEMO::GREET(@name)]`
+	query := `return [length(@numbers), csv::decode("name\nAda"), yaml::decode(io::fs::read("settings.yaml")), demo::greet(@name)]`
 	path := writeQuery(t, scriptDir, query)
 	params := map[string]any{"numbers": []any{1, 2}, "name": "Ada"}
 
@@ -109,7 +109,7 @@ func TestWireSharesRuntimeAndServesDebugger(t *testing.T) {
 			t.Fatalf("Wire version = %q, %v", version, err)
 		}
 
-		defaultSource := api.NewSource("default-root.fql", `RETURN YAML::DECODE(IO::FS::READ("settings.yaml"))`)
+		defaultSource := api.NewSource("default-root.fql", `return yaml::decode(io::fs::read("settings.yaml"))`)
 		defaultOutput, err := remote.Run(ctx, defaultSource)
 		if err != nil {
 			t.Fatal(err)
@@ -148,7 +148,7 @@ func TestWireSharesRuntimeAndServesDebugger(t *testing.T) {
 
 func testRemoteDebugger(t *testing.T, ctx context.Context, remote api.Runtime) {
 	t.Helper()
-	src := api.NewSource("debug.fql", "LET who = \"debugger\"\nRETURN DEMO::GREET(who)")
+	src := api.NewSource("debug.fql", "let who = \"debugger\"\nreturn demo::greet(who)")
 	plan, err := remote.CompileDebug(ctx, src)
 	if err != nil {
 		t.Fatal(err)

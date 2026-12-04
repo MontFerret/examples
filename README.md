@@ -28,7 +28,7 @@ deadline.
 | Data | [filter.fql](examples/data/filter.fql) | Filtering, sorting, and projecting a collection |
 | Data | [group.fql](examples/data/group.fql) | Grouping records and summing values |
 | Data | [csv/main.fql](examples/data/csv/main.fql) | Reading a sibling file and decoding CSV |
-| Advanced | [host-function.fql](examples/advanced/host-function.fql) | Calling the Go function `DEMO::GREET` |
+| Advanced | [host-function.fql](examples/advanced/host-function.fql) | Calling the host function `demo::greet` |
 
 Pass any source file to `run` using a relative or absolute path. Relative FQL
 file reads resolve from the script's directory, so you can keep assets beside

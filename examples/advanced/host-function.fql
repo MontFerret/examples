@@ -1,2 +1,2 @@
-// DEMO::GREET is registered by the Go application.
-RETURN DEMO::GREET("Ferret")
+// The Go application registers demo::greet.
+return demo::greet("Ferret")
