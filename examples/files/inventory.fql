@@ -1,0 +1,37 @@
+// Build a file inventory from a manifest of relative paths.
+// Ferret's io::fs can read files but cannot list directories, so the manifest
+// names the files (ferret#1162). Reading each one gives its size.
+let manifest = encoding::json_parse(to_string(io::fs::read("workspace.json")))
+
+let entries = (
+  for file in manifest.files
+    // A missing file, or one outside the script's directory, cannot be read.
+    let content = io::fs::read(path::join(manifest.root, file)) on error return none
+    return { path: file, content: content }
+)
+
+let files = (
+  for entry in entries
+    filter entry.content != none
+    let dir = path::dir(entry.path)
+    sort entry.path
+    return {
+      path: entry.path,
+      dir: dir,
+      name: path::base(entry.path),
+      ext: path::ext(entry.path),
+      depth: dir == "." ? 0 : collections::count(split(dir, "/")),
+      bytes: length(entry.content)
+    }
+)
+
+return {
+  files: files,
+  unreadable: entries[* filter .content == none return .path],
+  summary: {
+    files: collections::count(files),
+    bytes: math::sum(files[*].bytes),
+    directories: collections::count_distinct(files[*].dir),
+    emptyFiles: collections::count(files[* filter .bytes == 0])
+  }
+}

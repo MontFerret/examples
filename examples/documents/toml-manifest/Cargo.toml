@@ -1,0 +1,26 @@
+[package]
+name = "ledger"
+version = "2.3.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["Ada Lovelace <ada@example.com>"]
+keywords = ["accounting", "cli"]
+
+[dependencies]
+anyhow = "1.0"
+clap = { version = "4.5", features = ["derive", "env"] }
+serde = { version = "1", features = ["derive"], optional = true }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+ledger-core = { path = "../core" }
+rust_decimal = { git = "https://github.com/paupino/rust-decimal", tag = "1.35.0" }
+
+[dev-dependencies]
+insta = "1.39"
+tempfile = "3"
+
+[build-dependencies]
+cc = "1.0"
+
+[features]
+default = ["json"]
+json = ["dep:serde"]

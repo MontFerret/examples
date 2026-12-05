@@ -1,0 +1,9 @@
+service:
+  name: catalog-api
+  port: 8443
+  replicas: 3
+database:
+  url: postgres://db.internal/catalog
+logging:
+  level: info
+features: [search, export]

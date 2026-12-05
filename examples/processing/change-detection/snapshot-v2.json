@@ -1,0 +1,6 @@
+[
+  { "sku": "KB-01", "name": "Keyboard", "price": 49.0, "stock": 95, "tags": ["input"] },
+  { "sku": "MS-02", "name": "Mouse", "price": 25, "stock": 300, "tags": ["input"] },
+  { "sku": "MN-03", "name": "Monitor 27\"", "price": 189.99, "stock": 15, "tags": ["display", "sale"], "specs": { "size": 27, "panel": "OLED", "hdr": true } },
+  { "sku": "HD-05", "name": "Headset", "price": 79, "stock": 40, "tags": ["audio"] }
+]

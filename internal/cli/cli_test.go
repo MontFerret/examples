@@ -25,6 +25,10 @@ func TestStarterExamples(t *testing.T) {
 	})
 }
 
+// exampleTimeout bounds each example run, including compilation. Larger
+// examples compile in about 0.5s, and several times slower under -race on CI.
+const exampleTimeout = "15s"
+
 // exampleCase runs a committed example with its documented parameters and
 // compares the result with an independently written JSON value.
 type exampleCase struct {
@@ -40,7 +44,7 @@ func runExamples(t *testing.T, cases []exampleCase) {
 		t.Run(tc.file, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			path := filepath.Join(examples, tc.file)
-			args := append([]string{"run", path, "--timeout", "5s"}, tc.args...)
+			args := append([]string{"run", path, "--timeout", exampleTimeout}, tc.args...)
 			if err := Execute(t.Context(), args, &stdout, &stderr); err != nil {
 				t.Fatal(err)
 			}
@@ -48,6 +52,35 @@ func runExamples(t *testing.T, cases []exampleCase) {
 			assertJSON(t, stdout.String(), tc.want)
 			if !strings.HasSuffix(stdout.String(), "\n") || stderr.Len() != 0 {
 				t.Fatalf("stdout = %q, stderr = %q", stdout.String(), stderr.String())
+			}
+		})
+	}
+}
+
+// failingExampleCase runs a committed example with inputs that must fail and
+// checks that the error names the cause and that no result is printed.
+type failingExampleCase struct {
+	file     string
+	args     []string
+	contains []string
+}
+
+func runFailingExamples(t *testing.T, cases []failingExampleCase) {
+	t.Helper()
+	const examples = "../../examples"
+	for _, tc := range cases {
+		t.Run(tc.file, func(t *testing.T) {
+			var stdout bytes.Buffer
+			path := filepath.Join(examples, tc.file)
+			args := append([]string{"run", path, "--timeout", exampleTimeout}, tc.args...)
+			err := Execute(t.Context(), args, &stdout, io.Discard)
+			if err == nil || stdout.Len() != 0 {
+				t.Fatalf("error = %v, stdout = %q", err, stdout.String())
+			}
+			for _, part := range tc.contains {
+				if !strings.Contains(err.Error(), part) {
+					t.Errorf("expected %q in %v", part, err)
+				}
 			}
 		})
 	}

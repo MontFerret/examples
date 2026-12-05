@@ -1,0 +1,39 @@
+// Classify files by kind and size from a manifest of relative paths.
+let manifest = encoding::json_parse(to_string(io::fs::read("workspace.json")))
+let kinds = { ".md": "documentation", ".js": "source", ".svg": "image", ".csv": "data", ".sh": "script", ".txt": "text" }
+
+// Name patterns refine the extension: a test file is source code with a different role.
+func kind(file) => match {
+  when like(path::base(file), "*.test.*") => "test",
+  _ => kinds[path::ext(file)] ?? "other",
+}
+
+func sizeClass(bytes) => match {
+  when bytes == 0 => "empty",
+  when bytes < 64 => "small",
+  _ => "medium",
+}
+
+let files = (
+  for file in manifest.files
+    let content = io::fs::read(path::join(manifest.root, file))?
+    filter content != none
+    return { path: file, kind: kind(file), bytes: length(content) }
+)
+
+return {
+  byKind: (
+    // files[*] groups a copy. Core alpha.64 overwrites a let that a grouped collect iterates (ferret#1155).
+    for file in files[*]
+      collect kind = file.kind into group = file
+      let bytes = math::sum(group[*].bytes)
+      sort bytes desc, kind
+      return { kind: kind, files: collections::count(group), bytes: bytes, paths: arrays::sorted(group[*].path) }
+  ),
+  bySize: (
+    for file in files[*]
+      collect size = sizeClass(file.bytes) with count into total
+      sort size
+      return { size: size, files: total }
+  )
+}

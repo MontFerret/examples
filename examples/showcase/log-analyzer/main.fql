@@ -1,0 +1,133 @@
+// Analyze application logs from two formats and report severities, error
+// categories, time buckets, frequent failures and affected services.
+// Select a time window with --param from=... --param to=... (RFC 3339, to is exclusive).
+let from = datetime::parse(@from)
+let to = datetime::parse(@to)
+
+func lines(file) => (
+  for text, index in split(to_string(io::fs::read(file)), "\n")
+    filter trim(text) != ""
+    return { file: file, line: index + 1, text: text }
+)
+
+// JSON lines from the API gateway. A truncated line fails to parse and is kept as malformed.
+let apiLines = (
+  for line in lines("logs/api.jsonl")
+    return { ...line, entry: encoding::json_parse(line.text)? }
+)
+
+// Plain-text lines from background workers. Single quotes allow " without escaping,
+// and [[] and []] match brackets without backslashes (ferret#1159).
+let workerPattern = '^([0-9-]+ [0-9:]+) ([A-Z]+) +[[]([a-z]+)[]] job=([^ ]+) status=([a-z]+) duration=([0-9]+)ms( msg="(.*)")?$'
+let workerLines = (
+  for line in lines("logs/worker.log")
+    return { ...line, match: regex_find(line.text, workerPattern) }
+)
+
+// Both sources are mapped to one event shape.
+let events = [
+  ...(
+    for line in apiLines
+      filter line.entry != none
+      return {
+        at: datetime::parse(line.entry.ts),
+        level: line.entry.level,
+        service: line.entry.service,
+        message: line.entry.error,
+        ms: line.entry.ms,
+        request: true
+      }
+  ),
+  ...(
+    for line in workerLines
+      filter line.match != none
+      let groups = line.match.groups
+      return {
+        at: datetime::parse(groups[0], "2006-01-02 15:04:05"),
+        level: lower(groups[1]),
+        service: groups[2],
+        message: groups[7] == "" ? none : groups[7],
+        ms: to_int(groups[5]),
+        request: false
+      }
+  )
+]
+
+let window = events[* filter .at >= from and .at < to]
+let failures = window[* filter .level in ["error", "fatal"]]
+
+// The first matching rule names a failure's category.
+let categories = [
+  { pattern: "(?i)database", category: "database" },
+  { pattern: "(?i)timeout", category: "timeout" },
+  { pattern: "(?i)token|signature", category: "auth" },
+  { pattern: "(?i)upstream", category: "upstream" },
+  { pattern: "(?i)memory", category: "resources" }
+]
+func categorize(message) => arrays::first(categories[* filter regex_test(message ?? "", .pattern) return .category]) ?? "other"
+
+// Numbers vary between occurrences of the same failure, so they are masked before grouping.
+func signature(message) => regex_replace(message ?? "unknown", "[0-9]+", "N")
+
+func percent(part, total) => total == 0 ? 0 : math::round(part * 10000 / total) / 100
+
+let latencies = window[* filter .request return .ms]
+
+return {
+  window: { from: @from, to: @to },
+  summary: {
+    events: collections::count(window),
+    failures: collections::count(failures),
+    errorRate: percent(collections::count(failures), collections::count(window)),
+    malformedLines: [
+      ...apiLines[* filter .entry == none return { file: .file, line: .line }],
+      ...workerLines[* filter .match == none return { file: .file, line: .line }]
+    ],
+    requestLatencyMs: collections::count(latencies) == 0 ? none : {
+      mean: math::round(math::mean(latencies)),
+      p50: math::round(math::percentile(latencies, 50)),
+      p95: math::round(math::percentile(latencies, 95)),
+      max: math::max(latencies)
+    }
+  },
+  // window[*] and failures[*] group copies. Core alpha.64 overwrites a let that a
+  // grouped collect iterates (ferret#1155).
+  severity: (
+    for event in window[*]
+      collect level = event.level with count into total
+      sort total desc, level
+      return { level: level, events: total }
+  ),
+  categories: (
+    for event in failures[*]
+      collect category = categorize(event.message) with count into total
+      sort total desc, category
+      return { category: category, failures: total }
+  ),
+  topFailures: (
+    for event in failures[*]
+      collect message = signature(event.message) into group = event.service
+      sort collections::count(group) desc, message
+      limit 3
+      return { message: message, occurrences: collections::count(group), services: arrays::sorted(arrays::unique(group)) }
+  ),
+  services: (
+    for event in window[*]
+      collect service = event.service into group = event
+      let failed = collections::count(group[* filter .level in ["error", "fatal"]])
+      sort failed desc, service
+      return { service: service, events: collections::count(group), failures: failed, errorRate: percent(failed, collections::count(group)) }
+  ),
+  hourly: (
+    for event in window[*]
+      collect hour = datetime::format(event.at, "2006-01-02 15:00") into group = event
+      sort hour
+      return { hour: hour, events: collections::count(group), failures: collections::count(group[* filter .level in ["error", "fatal"]]) }
+  ),
+  daily: (
+    for event in window[*]
+      collect day = datetime::format(event.at, "2006-01-02") into group = event
+      sort day
+      return { day: day, events: collections::count(group), failures: collections::count(group[* filter .level in ["error", "fatal"]]) }
+  )
+}

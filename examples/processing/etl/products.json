@@ -1,0 +1,5 @@
+[
+  { "sku": "KB-01", "name": "Keyboard", "category": "Peripherals" },
+  { "sku": "MS-02", "name": "Mouse", "category": "Peripherals" },
+  { "sku": "MN-03", "name": "Monitor", "category": "Displays" }
+]

@@ -1,0 +1,8 @@
+[
+  { "id": "s1", "email": "ada@example.com", "age": 36, "country": "GB", "plan": "pro", "tags": ["math"] },
+  { "id": "s2", "email": "brian@example", "age": "41", "country": "US", "plan": "free" },
+  { "id": "s3", "age": 15, "country": "FR", "plan": "team", "tags": [] },
+  { "id": "s4", "email": "dana@example.com", "age": 29.5, "country": "DE", "plan": "enterprise" },
+  { "id": "s5", "email": "eli@example.com", "age": 52, "country": "US", "plan": "free", "tags": "admin" },
+  { "email": "anon@example.com", "age": 30, "country": "GB", "plan": "pro" }
+]

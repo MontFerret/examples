@@ -1,0 +1,43 @@
+// Extract an invoice's header, line items and totals from a two-page PDF and
+// check that the numbers add up.
+let pdf = document::pdf::open("invoice.pdf")
+
+// Page text arrives with one line per text row. Items can continue on later pages.
+let lines = (
+  for page in pdf.pages
+    for text in split(page.text, "\n")
+      filter trim(text) != ""
+      return { page: page.number, text: trim(text) }
+)
+
+func field(pattern) => arrays::first(lines[* filter regex_test(.text, pattern) return regex_find(.text, pattern).groups[0]])
+func cents(text) => math::round(to_float(text) * 100)
+
+let items = (
+  for line in lines
+    let found = regex_find(line.text, "^([A-Z][a-z]+) ([0-9]+) ([0-9.]+) ([0-9.]+)$")
+    filter found != none
+    let [name, quantity, unit, amount] = found.groups
+    return { page: line.page, item: name, quantity: to_int(quantity), unitPrice: to_float(unit), cents: cents(amount) }
+)
+
+let subtotal = cents(field("^Subtotal ([0-9.]+)$"))
+let tax = cents(field("^Tax [0-9]+% ([0-9.]+)$"))
+let total = cents(field("^Total ([0-9.]+)$"))
+let taxRate = to_int(field("^Tax ([0-9]+)%"))
+
+return {
+  pages: pdf.pageCount,
+  invoice: field("^Invoice (.+)$"),
+  date: field("^Date: (.+)$"),
+  customer: field("^Bill to: (.+)$"),
+  items: items[* return { page: .page, item: .item, quantity: .quantity, unitPrice: .unitPrice, amount: .cents / 100 }],
+  totals: { subtotal: subtotal / 100, tax: tax / 100, total: total / 100 },
+  // Recompute every figure from the extracted lines.
+  checks: {
+    linesMatchSubtotal: math::sum(items[*].cents) == subtotal,
+    quantitiesMatchAmounts: items[? all filter math::round(.quantity * .unitPrice * 100) == .cents],
+    taxMatchesRate: math::round(subtotal * taxRate / 100) == tax,
+    totalMatches: subtotal + tax == total
+  }
+}

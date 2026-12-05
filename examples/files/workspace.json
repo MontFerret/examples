@@ -1,0 +1,20 @@
+{
+  "root": "workspace",
+  "files": [
+    "README.md",
+    "docs/guide.md",
+    "docs/guide-copy.md",
+    "src/app.js",
+    "src/util.js",
+    "src/util.test.js",
+    "src/removed.js",
+    "assets/logo.svg",
+    "assets/logo-old.svg",
+    "assets/placeholder.txt",
+    "data/users.csv",
+    "data/backup/users.csv",
+    "scripts/build.sh",
+    "notes.txt",
+    "../../../go.mod"
+  ]
+}

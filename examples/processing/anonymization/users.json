@@ -1,0 +1,35 @@
+[
+  {
+    "id": 101,
+    "name": "Ada Lovelace",
+    "email": "ada@example.com",
+    "phone": "+44 20 7946 0018",
+    "birthDate": "1815-12-10",
+    "addresses": [
+      { "type": "home", "street": "12 St James's Square", "city": "London", "postcode": "SW1Y 4JH" }
+    ],
+    "orders": [
+      { "id": "A-1", "total": 45, "note": "Leave at the door, call 07700 900123" }
+    ]
+  },
+  {
+    "id": 102,
+    "name": "Brian Wilson Kernighan",
+    "email": "bwk@example.org",
+    "phone": null,
+    "birthDate": "1942-01-01",
+    "addresses": [],
+    "orders": [{ "id": "B-1", "total": 120.5, "note": null }]
+  },
+  {
+    "id": 103,
+    "name": "chen wei",
+    "email": "chen.wei@example.com",
+    "phone": "555-0199",
+    "addresses": [
+      { "type": "work", "street": "1 Main St", "city": "Springfield", "postcode": "12345" },
+      { "type": "home", "street": "9 Elm Rd", "city": "Springfield", "postcode": "12346" }
+    ],
+    "orders": []
+  }
+]

@@ -1,0 +1,50 @@
+// Read a multi-document YAML file and audit its deployments and services.
+let documents = yaml::decode_all(io::fs::read("deploy.yaml"))
+let deployments = documents[* filter .kind == "Deployment"]
+let services = documents[* filter .kind == "Service"]
+
+// The tag is the part after the last colon. An image without one means "latest".
+func imageTag(image) {
+  let parts = split(image, ":")
+  return collections::count(parts) > 1 ? arrays::last(parts) : "latest"
+}
+
+return {
+  documents: collections::count(documents),
+  deployments: (
+    for deployment in deployments
+      let containers = deployment.spec.containers
+      sort deployment.metadata.name
+      return {
+        name: deployment.metadata.name,
+        team: deployment.metadata.labels?.team,
+        // Kubernetes defaults replicas to 1 when the field is omitted.
+        replicas: deployment.spec.replicas ?? 1,
+        images: containers[* return { container: .name, tag: imageTag(.image) }],
+        ports: arrays::sorted(arrays::flatten(containers[*].ports)),
+        env: arrays::sorted(arrays::flatten(containers[* return (.env ?? [])[*].name]))
+      }
+  ),
+  findings: {
+    // Mutable tags make deployments unrepeatable.
+    latestTags: arrays::flatten(deployments[* return .spec.containers[* filter imageTag(.image) == "latest" return .image]]),
+    missingLimits: (
+      for deployment in deployments
+        for container in deployment.spec.containers
+          filter container.resources?.limits == none
+          return concat(deployment.metadata.name, "/", container.name)
+    ),
+    singleReplica: deployments[* filter (.spec.replicas ?? 1) < 2 return .metadata.name],
+    // A service must select a deployment that exposes its port.
+    brokenServices: (
+      for service in services
+        let target = arrays::first(deployments[* filter .metadata.name == service.spec.selector])
+        let reason = target == none ? "no deployment" : (
+          service.spec.port in arrays::flatten(target.spec.containers[*].ports) ? none : "port not exposed"
+        )
+        filter reason != none
+        return { service: service.metadata.name, reason: reason }
+    )
+  },
+  teams: arrays::sorted(arrays::unique(deployments[*].metadata.labels.team))
+}

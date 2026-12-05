@@ -1,0 +1,6 @@
+# Keep fixture bytes identical on every platform: tests check sizes and hashes.
+examples/** text eol=lf
+*.xlsx binary
+*.pdf binary
+*.zip binary
+*.gz binary

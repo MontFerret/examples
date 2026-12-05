@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Publisher feed exported nightly. -->
+<catalog publisher="Analytical Press" updated="2024-05-01">
+  <book id="b1" lang="en">
+    <title>Notes on the Analytical Engine</title>
+    <authors>
+      <author role="primary">Ada Lovelace</author>
+    </authors>
+    <published>1843</published>
+    <price currency="GBP">12.50</price>
+    <tags><tag>computing</tag><tag>history</tag></tags>
+    <summary><![CDATA[Includes the first published <algorithm> & commentary.]]></summary>
+  </book>
+  <book id="b2" lang="en">
+    <title>The C Programming Language</title>
+    <authors>
+      <author role="primary">Brian Kernighan</author>
+      <author role="primary">Dennis Ritchie</author>
+    </authors>
+    <published>1978</published>
+    <price currency="USD">45</price>
+    <tags><tag>programming</tag></tags>
+  </book>
+  <book id="b3" lang="de">
+    <title>Rechnende Maschinen</title>
+    <authors>
+      <author>Konrad Zuse</author>
+      <author role="editor">Unknown</author>
+    </authors>
+    <price currency="EUR">n/a</price>
+  </book>
+</catalog>

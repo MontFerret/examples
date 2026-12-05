@@ -1,0 +1,63 @@
+// Extract project metadata and dependencies from Cargo.toml and pyproject.toml.
+let cargo = toml::decode(io::fs::read("Cargo.toml"))
+let python = toml::decode(io::fs::read("pyproject.toml"))
+
+// A Cargo dependency is "1.0" or a table with a version, a path or a git source.
+func cargoDependency(name, spec, kind) => {
+  name: name,
+  kind: kind,
+  source: is_string(spec) or spec.version != none ? "registry" : (spec.path != none ? "path" : "git"),
+  version: is_string(spec) ? spec : spec.version ?? spec.tag,
+  features: is_string(spec) ? [] : spec.features ?? [],
+  optional: not is_string(spec) and spec.optional == true
+}
+
+let cargoTables = { dependencies: "normal", "dev-dependencies": "dev", "build-dependencies": "build" }
+
+// A PEP 508 requirement: name, optional [extras], version specifiers, optional ; marker.
+func pythonDependency(requirement, group) {
+  // [[] and []] match literal brackets. Core alpha.64 keeps the backslash in "\\[" (ferret#1159).
+  let found = regex_find(requirement, "^([A-Za-z0-9_.-]+)([[]([^]]+)[]])?([^;]*)(;(.*))?$")
+  let version = trim(found.groups[3])
+  return {
+    name: found.groups[0],
+    group: group,
+    extras: found.groups[2] == "" ? [] : split(found.groups[2], ","),
+    version: version == "" ? none : version,
+    marker: found.groups[5] == "" ? none : trim(found.groups[5])
+  }
+}
+
+let cargoDependencies = (
+  for [table, kind] in object::entries(cargoTables)
+    for [name, spec] in object::entries(cargo[table] ?? {})
+      return cargoDependency(name, spec, kind)
+)
+
+let pythonDependencies = [
+  ...(for requirement in python.project.dependencies return pythonDependency(requirement, "main")),
+  ...(
+    for [group, requirements] in object::entries(python.project["optional-dependencies"] ?? {})
+      for requirement in requirements
+        return pythonDependency(requirement, group)
+  )
+]
+
+return [
+  {
+    manifest: "Cargo.toml",
+    name: cargo.package.name,
+    version: cargo.package.version,
+    license: cargo.package.license,
+    dependencies: (for dependency in cargoDependencies sort dependency.kind, dependency.name return dependency),
+    features: cargo.features
+  },
+  {
+    manifest: "pyproject.toml",
+    name: python.project.name,
+    version: python.project.version,
+    license: python.project.license.text,
+    python: python.project["requires-python"],
+    dependencies: (for dependency in pythonDependencies sort dependency.group, dependency.name return dependency)
+  }
+]

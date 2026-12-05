@@ -1,0 +1,11 @@
+date,region,rep,product,units,unit_price,notes
+2024-01-15,North,"Lovelace, Ada",Widget,10,2.5,"bulk, repeat customer"
+2024-02-03,South,"Kernighan, Brian",Gadget,3,10,
+2024-02-20,North,"Lovelace, Ada",Gadget,2,10,first order
+2024-03-11,East,"Hopper, Grace",Widget,8,2.5,
+2024-04-02,North,"Hopper, Grace",Widget,4,2.5,
+2024-04-18,South,"Kernighan, Brian",Widget,12,2.25,"discount ""spring"""
+2024-05-09,East,"Hopper, Grace",Gizmo,1,99.99,
+2024-06-30,South,"Kernighan, Brian",Gadget,5,10,
+2024-07-04,North,"Lovelace, Ada",Gizmo,2,95,
+2024-08-21,East,"Hopper, Grace",Gadget,,10,units missing

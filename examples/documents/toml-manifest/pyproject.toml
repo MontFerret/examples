@@ -1,0 +1,19 @@
+[project]
+name = "ledger-reports"
+version = "0.9.1"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Grace Hopper", email = "grace@example.com" }]
+dependencies = [
+  "pandas>=2.2",
+  "jinja2~=3.1",
+  "httpx[http2]>=0.27,<1.0",
+  "tomli; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+pdf = ["weasyprint>=62"]
+dev = ["pytest>=8", "ruff==0.5.0"]
+
+[tool.ruff]
+line-length = 100

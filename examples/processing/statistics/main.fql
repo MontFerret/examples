@@ -1,0 +1,43 @@
+// Describe a numeric dataset: central tendency, spread, outliers and a histogram.
+// Choose a dataset with --param dataset=latency, constant or empty.
+let datasets = encoding::json_parse(to_string(io::fs::read("measurements.json")))
+let raw = datasets[@dataset]
+let bucketWidth = 5
+let zThreshold = 2
+
+// Ints and floats mix freely. Anything else, such as "timeout" or null, is ignored.
+let values = raw[* filter is_int(.) or is_float(.)]
+let count = collections::count(values)
+
+func round2(number) => math::round(number * 100) / 100
+
+// Empty input has no mean or median. Core returns NaN, which JSON cannot represent, so guard it.
+let mean = count > 0 ? math::mean(values) : none
+let stddev = count > 0 ? math::stddev(values) : none
+
+return {
+  dataset: @dataset,
+  count: count,
+  ignored: collections::count(raw) - count,
+  min: math::min(values),
+  max: math::max(values),
+  sum: math::sum(values),
+  mean: mean == none ? none : round2(mean),
+  median: count > 0 ? math::median(values) : none,
+  p90: count > 0 ? round2(math::percentile(values, 90)) : none,
+  variance: count > 0 ? round2(math::variance(values)) : none,
+  stddev: stddev == none ? none : round2(stddev),
+  // A z-score needs spread. With identical values nothing is an outlier.
+  outliers: stddev == none or stddev == 0 ? [] : (
+    for value in values
+      let z = (value - mean) / stddev
+      filter math::abs(z) > zThreshold
+      return { value: value, z: round2(z) }
+  ),
+  histogram: (
+    for value in values
+      collect from = math::floor(value / bucketWidth) * bucketWidth with count into total
+      sort from
+      return { from: from, to: from + bucketWidth, count: total }
+  )
+}

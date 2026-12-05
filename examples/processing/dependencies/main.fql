@@ -1,0 +1,47 @@
+// Analyze a package manifest: transitive dependencies, depth, cycles and unused packages.
+let manifest = encoding::json_parse(to_string(io::fs::read("packages.json")))
+let packages = manifest.packages
+let names = arrays::sorted(object::keys(packages))
+
+// A package without a dependencies list, or one that is not declared, has none.
+func direct(name) => packages[name]?.dependencies ?? []
+
+// Walk the graph recursively. seen stops the walk when it meets a cycle.
+func reachable(name, seen) => arrays::unique(arrays::flatten((
+  for dep in direct(name)
+    filter dep not in seen
+    return [dep, ...reachable(dep, [...seen, dep])]
+)))
+
+// The longest chain of dependencies below a package.
+func depth(name, seen) => math::max([0, ...(
+  for dep in direct(name)
+    filter dep not in seen
+    return 1 + depth(dep, [...seen, dep])
+)])
+
+let used = reachable(manifest.root, [manifest.root])
+
+return {
+  root: manifest.root,
+  direct: arrays::sorted(direct(manifest.root)),
+  transitive: arrays::sorted(used),
+  depth: depth(manifest.root, [manifest.root]),
+  missing: (
+    for dep in arrays::unique(arrays::flatten((for name in names return direct(name))))
+      filter not object::has_key(packages, dep)
+      return { package: dep, requiredBy: names[* filter dep in direct(.)] }
+  ),
+  // Inside [* ...], "." is the current element. arrays::contains avoids ". in", which
+  // Core alpha.64 parses as a property named "in" (ferret#1160).
+  unused: names[* filter . != manifest.root and not arrays::contains(used, .)],
+  // A package that can reach itself is part of a cycle.
+  cycles: names[* filter arrays::contains(reachable(., []), .)],
+  shared: (
+    for name in names
+      let dependents = names[* filter name in direct(.)]
+      filter collections::count(dependents) > 1
+      sort collections::count(dependents) desc, name
+      return { package: name, dependents: dependents }
+  )
+}

@@ -1,0 +1,6 @@
+ref,date,amount,counterparty
+INV-1001,2024-04-02,120.00,Acme
+INV-1002,2024-04-03,75.5,Globex
+INV-1003,2024-04-05,310,Initech
+INV-1004,2024-04-08,42.10,Umbrella
+INV-1005,2024-04-09,18,Hooli

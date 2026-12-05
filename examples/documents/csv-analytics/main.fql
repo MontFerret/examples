@@ -1,0 +1,60 @@
+// Aggregate a sales export with quoted fields into quarterly, regional and per-rep reports.
+// decode_stream reads rows one at a time. inferTypes turns "10" and "2.5" into numbers.
+let rows = (
+  for row in csv::decode_stream(io::fs::read("sales.csv"), { inferTypes: true })
+    return row
+)
+
+// Rows without a numeric unit count cannot be valued.
+let valued = (
+  for row in rows
+    filter is_int(row.units)
+    let date = datetime::parse(row.date, "2006-01-02")
+    return {
+      quarter: fmt("{}-Q{}", datetime::year(date), datetime::quarter(date)),
+      region: row.region,
+      rep: row.rep,
+      product: row.product,
+      units: row.units,
+      cents: math::round(row.units * row.unit_price * 100)
+    }
+)
+
+func summarize(items) => {
+  orders: collections::count(items),
+  units: math::sum(items[*].units),
+  revenue: math::sum(items[*].cents) / 100
+}
+
+return {
+  rows: collections::count(rows),
+  skipped: rows[* filter not is_int(.units) return { date: .date, rep: .rep, notes: .notes }],
+  total: summarize(valued),
+  // valued[*] groups a copy. Core alpha.64 overwrites a let that a grouped collect iterates (ferret#1155).
+  byQuarter: (
+    for item in valued[*]
+      collect quarter = item.quarter into items = item
+      sort quarter
+      return { quarter: quarter, ...summarize(items) }
+  ),
+  byRegion: (
+    for item in valued[*]
+      collect region = item.region into items = item
+      let summary = summarize(items)
+      sort summary.revenue desc
+      return { region: region, ...summary }
+  ),
+  // Each rep's best-selling product by revenue.
+  reps: (
+    for item in valued[*]
+      collect rep = item.rep into items = item
+      let products = (
+        for line in items[*]
+          collect product = line.product aggregate cents = sum(line.cents)
+          sort cents desc
+          return product
+      )
+      sort rep
+      return { rep: rep, revenue: math::sum(items[*].cents) / 100, topProduct: products[0] }
+  )
+}

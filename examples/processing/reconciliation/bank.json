@@ -1,0 +1,8 @@
+[
+  { "reference": "inv-1001", "bookedAt": "2024-04-03T09:15:00Z", "amountCents": 12000 },
+  { "reference": "INV-1002", "bookedAt": "2024-04-03T16:00:00Z", "amountCents": 7500 },
+  { "reference": "INV-1003", "bookedAt": "2024-04-11T10:00:00Z", "amountCents": 31000 },
+  { "reference": "INV-1005", "bookedAt": "2024-04-09T08:00:00Z", "amountCents": 1800 },
+  { "reference": " INV-1005", "bookedAt": "2024-04-09T08:05:00Z", "amountCents": 1800 },
+  { "reference": "FEE-APR", "bookedAt": "2024-04-30T23:59:00Z", "amountCents": -250 }
+]

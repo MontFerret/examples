@@ -1,0 +1,51 @@
+// Inspect a release shipped as both .zip and .tar.gz: list entries, compare the
+// two archives and check the manifest stored inside them.
+let formats = ["release.zip", "release.tar.gz"]
+
+// archive::list reads through the script's filesystem. Archives are never extracted.
+let listings = (
+  for file in formats
+    let entries = archive::list(file)
+    return {
+      file: file,
+      format: entries[0].format,
+      entries: entries,
+      files: entries[* filter .isRegular]
+    }
+)
+
+let zip = listings[0]
+let tar = listings[1]
+
+// The manifest is read straight out of the zip as text.
+let manifest = encoding::json_parse(archive::read("release.zip", "release/manifest.json", { as: "string" }))
+let sizes = object::from_entries(zip.files[* return [.name, .size]])
+
+return {
+  release: concat(manifest.name, " ", manifest.version),
+  archives: (
+    for listing in listings
+      return {
+        file: listing.file,
+        format: listing.format,
+        entries: collections::count(listing.entries),
+        files: collections::count(listing.files),
+        directories: collections::count(listing.entries[* filter .isDir]),
+        bytes: math::sum(listing.files[*].size),
+        // TAR does not record compressed sizes, so only the zip reports a ratio.
+        compressedBytes: listing.format == "zip" ? math::sum(listing.files[*].compressedSize) : none,
+        executables: listing.files[* filter .mode == "0755" return .name]
+      }
+  ),
+  // Both archives should contain the same files with the same sizes.
+  onlyInZip: arrays::difference(zip.files[*].name, tar.files[*].name),
+  onlyInTar: arrays::difference(tar.files[*].name, zip.files[*].name),
+  sizeMismatches: tar.files[* filter sizes[.name] != none and sizes[.name] != .size return .name],
+  manifest: {
+    listed: collections::count(manifest.files),
+    missing: manifest.files[* filter sizes[.path] == none return .path],
+    wrongSize: manifest.files[* filter sizes[.path] != none and sizes[.path] != .size return { path: .path, listed: .size, actual: sizes[.path] }],
+    unlisted: arrays::difference(zip.files[*].name, [...manifest.files[*].path, "release/manifest.json"])
+  },
+  timestamps: arrays::unique(arrays::flatten(listings[*].entries)[*].modTime)
+}

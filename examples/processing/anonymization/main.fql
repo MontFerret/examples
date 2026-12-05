@@ -1,0 +1,55 @@
+// Mask personal data while keeping every record's shape, so downstream tools still work.
+// The same --param salt=... always produces the same pseudonyms.
+let users = encoding::json_parse(to_string(io::fs::read("users.json")))
+
+// A salted hash links records across exports without revealing the original id.
+func pseudonym(id) => left(crypto::sha256(concat(@salt, ":", to_string(id))), 12)
+
+func initials(name) => join((for part in split(trim(name), " ") filter part != "" return upper(left(part, 1)) + "."), " ")
+
+func maskEmail(email) {
+  let [user, domain] = split(email, "@")
+  return domain == none ? "***" : concat(left(user, 1), "***@", domain)
+}
+
+// Keep the last two digits so support staff can confirm a number with the customer.
+func maskPhone(phone) {
+  let digits = regex_replace(phone, "[^0-9]", "")
+  return repeat("*", length(digits) - 2) + right(digits, 2)
+}
+
+func maskAddress(address) => {
+  ...address,
+  street: none,
+  postcode: left(address.postcode, 3) + "**"
+}
+
+let anonymized = (
+  for user in users
+    return {
+      ...user,
+      id: pseudonym(user.id),
+      name: initials(user.name),
+      email: maskEmail(user.email),
+      phone: user.phone == none ? none : maskPhone(user.phone),
+      // Generalize the birth date to its year, without adding the field where it is absent.
+      ...(object::has_key(user, "birthDate") ? { birthDate: left(user.birthDate, 4) } : {}),
+      addresses: (for address in user.addresses return maskAddress(address)),
+      // Free text can contain anything, so it is removed.
+      orders: (for order in user.orders return { ...order, note: none })
+    }
+)
+
+// Masking replaces values but must never add or drop fields.
+func shape(record) => arrays::sorted(object::keys(record))
+
+return {
+  users: anonymized,
+  shapePreserved: (
+    for user, index in users
+      let copy = anonymized[index]
+      return shape(user) == shape(copy)
+        and collections::count(user.addresses) == collections::count(copy.addresses)
+        and collections::count(user.orders) == collections::count(copy.orders)
+  ) all == true
+}

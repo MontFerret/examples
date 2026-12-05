@@ -1,0 +1,86 @@
+// Inspect a local project and report languages, line counts, TODO markers and
+// the dependencies declared by its npm, Cargo and Go manifests.
+// project/files.txt lists the files, as `git ls-files` would.
+let root = "project"
+let languages = { ".md": "Markdown", ".json": "JSON", ".ts": "TypeScript", ".toml": "TOML", ".rs": "Rust", ".go": "Go", ".mod": "Go" }
+
+func read(file) => to_string(io::fs::read(path::join(root, file)))
+
+let files = (
+  for file in split(read("files.txt"), "\n")
+    filter trim(file) != ""
+    let lines = split(rtrim(read(file), "\n"), "\n")
+    return { path: file, language: languages[path::ext(file)] ?? "Other", lines: lines }
+)
+
+// Sorting the outer loop keeps lines in order within each file. A sort after the
+// inner filter would never finish on Core alpha.64 (ferret#1150).
+let todos = (
+  for file in files
+    sort file.path
+    for text, index in file.lines
+      let found = regex_find(text, "(TODO|FIXME): (.*)$")
+      filter found != none
+      return { file: file.path, line: index + 1, kind: found.groups[0], text: found.groups[1] }
+)
+
+// Cargo accepts "1.0" or { version = "1.0", features = [...] } for a dependency.
+func cargoDeps(table, scope) => (
+  for [name, spec] in object::entries(table ?? {})
+    sort name
+    return { name: name, version: is_string(spec) ? spec : spec.version, scope: scope }
+)
+
+func npmDeps(table, scope) => (
+  for [name, version] in object::entries(table ?? {})
+    sort name
+    return { name: name, version: version, scope: scope }
+)
+
+let npm = encoding::json_parse(read("package.json"))
+let cargo = toml::decode(io::fs::read(path::join(root, "service/Cargo.toml")))
+
+// go.mod has no decoder module, so its few line forms are parsed with regular expressions.
+let goMod = split(read("tools/go.mod"), "\n")
+let goRequires = (
+  for text in goMod
+    let found = regex_find(text, "^[[:space:]]*([a-z0-9.-]+/[^ ]+) (v[^ ]+)( // indirect)?$")
+    filter found != none
+    return { name: found.groups[0], version: found.groups[1], scope: found.groups[2] == "" ? "runtime" : "indirect" }
+)
+
+let manifests = [
+  {
+    ecosystem: "npm", manifest: "package.json", name: npm.name, version: npm.version,
+    dependencies: [...npmDeps(npm.dependencies, "runtime"), ...npmDeps(npm.devDependencies, "dev")]
+  },
+  {
+    ecosystem: "cargo", manifest: "service/Cargo.toml", name: cargo.package.name, version: cargo.package.version,
+    dependencies: [...cargoDeps(cargo.dependencies, "runtime"), ...cargoDeps(cargo["dev-dependencies"], "dev")]
+  },
+  {
+    ecosystem: "go", manifest: "tools/go.mod",
+    name: arrays::first(goMod[* filter starts_with(., "module ") return substring(., 7)]),
+    version: arrays::first(goMod[* filter starts_with(., "go ") return concat("go", substring(., 3))]),
+    dependencies: goRequires
+  }
+]
+
+return {
+  summary: {
+    files: collections::count(files),
+    lines: math::sum(files[* return collections::count(.lines)]),
+    todos: collections::count(todos),
+    dependencies: math::sum(manifests[* return collections::count(.dependencies)])
+  },
+  languages: (
+    // files[*] groups a copy. Core alpha.64 overwrites a let that a grouped collect iterates (ferret#1155).
+    for file in files[*]
+      collect language = file.language into group = file
+      let lines = math::sum(group[* return collections::count(.lines)])
+      sort lines desc, language
+      return { language: language, files: collections::count(group), lines: lines }
+  ),
+  todos: todos,
+  manifests: manifests
+}

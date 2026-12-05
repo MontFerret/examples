@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<inventory supplier="Northwind">
+  <item code="HD-05">
+    <name>Headset</name>
+    <price currency="GBP">55.00</price>
+    <stock>12</stock>
+  </item>
+  <item code="MN-03">
+    <name>Monitor</name>
+    <price currency="GBP">150</price>
+    <stock>2</stock>
+  </item>
+  <item code="WB-06">
+    <name>Webcam</name>
+    <price currency="GBP">40</price>
+    <stock>8</stock>
+  </item>
+</inventory>

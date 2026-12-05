@@ -1,0 +1,63 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 236 >>
+stream
+BT
+/F1 12 Tf
+14 TL
+72 760 Td
+(ACME Supplies Ltd) Tj T*
+(Invoice INV-2024-0042) Tj T*
+(Date: 2024-05-14) Tj T*
+(Bill to: Globex Corporation) Tj T*
+(Item Qty Unit Amount) Tj T*
+(Widget 10 2.50 25.00) Tj T*
+(Gadget 3 10.00 30.00) Tj T*
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 163 >>
+stream
+BT
+/F1 12 Tf
+14 TL
+72 760 Td
+(Gizmo 1 99.99 99.99) Tj T*
+(Subtotal 154.99) Tj T*
+(Tax 20% 31.00) Tj T*
+(Total 185.99) Tj T*
+(Payment due within 30 days.) Tj T*
+ET
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000218 00000 n 
+0000000344 00000 n 
+0000000630 00000 n 
+0000000756 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+969
+%%EOF

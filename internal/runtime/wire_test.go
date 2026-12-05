@@ -2,11 +2,13 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -143,6 +145,79 @@ func TestWireSharesRuntimeAndServesDebugger(t *testing.T) {
 	if err == nil {
 		conn.Close()
 		t.Fatal("Wire kept listening after the local run finished")
+	}
+}
+
+// Local and remote sessions see the same Contrib modules, including the ones
+// that open files through the rooted filesystem.
+func TestWireServesDocumentModules(t *testing.T) {
+	dir := t.TempDir()
+	for _, fixture := range []string{
+		"../../examples/documents/excel-analytics/budget.xlsx",
+		"../../examples/documents/pdf-extraction/invoice.pdf",
+		"../../examples/documents/archive-inventory/release.zip",
+	} {
+		data, err := os.ReadFile(fixture)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(fixture)), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	query := `return {
+  toml: toml::decode("[app]\nport = 80"),
+  xml: xml::text(xml::decode("<a>b</a>")),
+  sheets: document::xlsx::sheets(document::xlsx::open("budget.xlsx")),
+  pages: document::pdf::open("invoice.pdf").pageCount,
+  entries: length(archive::list("release.zip"))
+}`
+	want := `{"toml":{"app":{"port":80}},"xml":"b","sheets":["Budget","Actuals"],"pages":2,"entries":8}`
+	path := writeQuery(t, dir, query)
+	engine := openEngine(t, t.TempDir())
+
+	local := make(chan []byte, 1)
+	finish := make(chan struct{})
+	address, _, wait := startWire(t, engine, func(ctx context.Context) error {
+		result, err := RunFile(ctx, engine, path, nil)
+		if err != nil {
+			return err
+		}
+		local <- result
+		select {
+		case <-finish:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}, nil)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	remote, err := client.New(ctx, address, client.WithInsecure())
+	if err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		defer closeHandle(t, remote)
+		output, err := remote.Run(ctx, api.NewSource(path, query), api.WithFSRoot(dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeHandle(t, output)
+		content, err := output.Collect(ctx)
+		if err != nil || content == nil {
+			t.Fatalf("remote = %+v, %v", content, err)
+		}
+		// Compare decoded values: Ferret does not promise an object key order.
+		got := receive(t, local)
+		if !sameJSON(t, got, want) || !sameJSON(t, content.Data, want) {
+			t.Fatalf("local = %s, remote = %s, want %s", got, content.Data, want)
+		}
+	}()
+	close(finish)
+	if err := wait(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -366,6 +441,18 @@ func startWire(t *testing.T, engine *ferret.Engine, run func(context.Context) er
 		t.Fatal("timed out waiting for Wire readiness")
 		return "", nil, nil
 	}
+}
+
+func sameJSON(t *testing.T, data []byte, want string) bool {
+	t.Helper()
+	var actual, expected any
+	if err := json.Unmarshal(data, &actual); err != nil {
+		t.Fatalf("invalid JSON %q: %v", data, err)
+	}
+	if err := json.Unmarshal([]byte(want), &expected); err != nil {
+		t.Fatal(err)
+	}
+	return reflect.DeepEqual(actual, expected)
 }
 
 func closeHandle(t *testing.T, handle interface{ Close() error }) {

@@ -1,0 +1,9 @@
+README.md
+package.json
+web/index.ts
+web/api.ts
+service/Cargo.toml
+service/src/main.rs
+tools/go.mod
+tools/main.go
+docs/setup.md

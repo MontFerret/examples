@@ -1,0 +1,9 @@
+service:
+  name: Catalog API
+  port: "8080"
+  replicas: 50
+database:
+  host: localhost
+logging:
+  level: verbose
+features: [search, 42]
