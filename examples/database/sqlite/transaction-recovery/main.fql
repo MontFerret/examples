@@ -1,0 +1,63 @@
+// Recover from failures inside transactions: explicit rollback after a
+// constraint violation, a statement error caught with on error, and the
+// rollback SQLite applies when a connection closes with a transaction open.
+// A named shared-memory database lets a second handle observe the result.
+let uri = "file:transaction-recovery?mode=memory&cache=shared"
+let db = db::sqlite::open({ uri })
+
+let schema = [
+  query one `create table accounts (id text primary key, balance integer not null check (balance >= 0))` in db using sql_exec,
+  query one `insert into accounts (id, balance) values ('alice', 100), ('bob', 20)` in db using sql_exec
+]
+
+// 1. A check constraint fails half way through a transfer. The debit has
+// already happened inside the transaction, so roll back to undo it.
+func transferWithCheck() {
+  let tx = db::sqlite::begin(db)
+  let credited = query one `update accounts set balance = balance + ? where id = ?` in tx using sql_exec with { params: [50, "alice"] }
+  let debited = query one `update accounts set balance = balance - ? where id = ?` in tx using sql_exec with { params: [50, "bob"] }
+    on error return "check constraint failed"
+  let outcome = is_string(debited) ? db::sqlite::rollback(tx) && "rolled back" : db::sqlite::commit(tx) && "committed"
+  return { debit: debited, outcome }
+}
+
+// 2. A failed statement does not end a SQLite transaction: later statements
+// in the same transaction still run, and commit keeps them.
+func continueAfterError() {
+  let tx = db::sqlite::begin(db)
+  let bad = query one `insert into accounts (id, balance) values (?, ?)` in tx using sql_exec with { params: ["alice", 1] }
+    on error return "duplicate key"
+  let good = query one `insert into accounts (id, balance) values (?, ?)` in tx using sql_exec with { params: ["carol", 5] }
+  let committed = db::sqlite::commit(tx)
+  return { bad, inserted: good.rowsAffected, committed }
+}
+
+// 3. A finished transaction cannot be reused.
+func reuseFinished() {
+  let tx = db::sqlite::begin(db)
+  let done = db::sqlite::rollback(tx)
+  return query one `select 1 as one` in tx using sql on error return "transaction is finished"
+}
+
+// 4. Closing a connection rolls back the transaction it still holds. The
+// first handle keeps the shared database alive and checks the result.
+func closeWithOpenTransaction() {
+  let other = db::sqlite::open({ uri })
+  let tx = db::sqlite::begin(other)
+  let inserted = query one `insert into accounts (id, balance) values ('dave', 70)` in tx using sql_exec
+  let closed = db::sqlite::close(other)
+  return { inserted: inserted.rowsAffected, closed }
+}
+
+let transfer = transferWithCheck()
+let partial = continueAfterError()
+let finished = reuseFinished()
+let abandoned = closeWithOpenTransaction()
+
+return {
+  transfer,
+  partial,
+  finished,
+  abandoned,
+  accounts: (query `select id, balance from accounts order by id` in db using sql)
+}

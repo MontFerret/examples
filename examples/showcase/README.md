@@ -5,6 +5,8 @@ applications. Build with `make build` and run from the repository root. The
 three web showcases read the fixture server (see the
 [HTTP README](../http/README.md#run-the-fixture-server)), and the dynamic
 catalog also needs a browser (see the [browser README](../browser/README.md)).
+Order processing runs on in-process SQLite. Data sync and the cached catalog
+need the database services (see the [database README](../database/README.md#start-the-database-services)).
 
 ## Multi-format ETL pipeline
 
@@ -192,3 +194,116 @@ Expected output (abbreviated):
 
 The program reads values before each grouped `collect`, and groups derived
 lists ([MontFerret/ferret#1155](https://github.com/MontFerret/ferret/issues/1155)).
+
+## Order processing
+
+[order-processing/main.fql](order-processing/main.fql) is a small order
+service on SQLite. It keeps products, stock, orders and order lines, and
+processes a batch of requests from [requests.json](order-processing/requests.json):
+
+1. **Validate** each request in FQL: an order id, an email-shaped customer,
+   at least one line, no repeated SKU, known SKUs and positive whole
+   quantities. Invalid requests never start a transaction.
+2. **Place** each valid order in one transaction. The `orders` row is
+   inserted first, so a duplicate order id fails on the primary key before
+   any stock moves. Each line is a guarded `update … where stock >= ?`,
+   which checks and reserves stock in one statement.
+3. **Commit or roll back.** The order commits with its total, or the whole
+   transaction rolls back with the reasons.
+
+Orders run in sequence, so each sees the stock left by the previous ones.
+The schema and catalog are created only when missing. A second run against
+the same live database therefore sees the earlier orders: both created ids
+collide and the grinder is sold out.
+
+- Modules: `db/sqlite` only, so it is part of `make verify`.
+- Parameters: `database` (a shared in-memory SQLite URI) and `requests`
+  (a file beside the script).
+
+```sh
+./bin/ferret-examples run examples/showcase/order-processing/main.fql --param 'database=file:orders?mode=memory&cache=shared' --param requests=requests.json
+```
+
+```
+{"results":[{"orderId":"A-1001","status":"created","totalCents":5250},{"orderId":"A-1002","status":"rolled back","reasons":["insufficient stock for KETTLE"]},{"orderId":"A-1003","status":"invalid","reasons":["customer email is required"]},{"orderId":"A-1004","status":"invalid","reasons":["unknown SKU TEAPOT","invalid quantity for BEAN-1KG"]},{"orderId":"A-1001","status":"rolled back","reasons":["duplicate order id"]},{"orderId":"A-1005","status":"created","totalCents":17800},{"orderId":"A-1006","status":"invalid","reasons":["a SKU appears more than once"]}],"summary":[…],"stock":[{"sku":"BEAN-1KG","stock":8},{"sku":"FILTER-100","stock":49},{"sku":"GRINDER","stock":0},{"sku":"KETTLE","stock":0}],"orders":[…]}
+```
+
+A-1002 reserved the grinder before the kettle failed. The rollback returned
+the grinder, which A-1005 then bought. The test holds its own connection to
+the shared database and checks stock, orders, lines and totals directly,
+after each of two runs.
+
+## Multi-source data synchronization
+
+[data-sync/main.fql](data-sync/main.fql) merges customers from a billing CSV
+and a signup JSON export into PostgreSQL:
+
+1. **Stage** both files in an in-memory SQLite database.
+2. **Normalize and merge** with SQL window functions: trim and case-fold
+   values, keep one record per email, and prefer billing over signups.
+3. **Validate** in FQL. Rejected records are reported with their source and
+   line, and never written.
+4. **Compare** with the destination table and classify each record as new,
+   modified (with the changed fields) or unchanged.
+5. **Apply** the changes with one parameterized upsert per record, in one
+   PostgreSQL transaction, and record the run.
+
+Replaying a batch writes nothing and records no run. The upsert's
+`is distinct from` guard also keeps a concurrent replay harmless.
+
+- Modules: `db/sqlite`, `db/postgres` and `csv`.
+- Parameters: `postgres` and `batch` (`day1` or `day2`, a directory beside
+  the script).
+- State: `showcase_sync.customers` and `showcase_sync.runs` persist.
+
+```sh
+./bin/ferret-examples run examples/showcase/data-sync/main.fql --enable-postgres --param postgres="$EXAMPLES_POSTGRES" --param batch=day1
+```
+
+```
+{"batch":"day1","staged":7,"candidates":6,"summary":{"new":4,"modified":0,"unchanged":0,"rejected":2},"changes":[…],"rejected":[{"source":"billing","line":5,"problems":["email is required"]},{"source":"signups","line":3,"problems":["email is malformed"]}],"applied":{"rowsWritten":4,"run":1},"destinationCount":4}
+```
+
+Then `batch=day2` reports one new and two modified customers, and repeating
+either batch reports everything unchanged.
+
+## Database-backed product catalog with Redis caching
+
+[catalog-cache/main.fql](catalog-cache/main.fql) puts a cache-aside layer in
+Redis in front of a PostgreSQL product table. It runs a list of operations
+in order:
+
+| Operation | What it does |
+|---|---|
+| `get` | Read Redis. On a miss, read PostgreSQL, normalize the row (decimal price to integer cents, tag array to a list), and cache the JSON with a 300-second TTL. Unknown products are not cached. |
+| `update` | Write the price to PostgreSQL, then delete the cached copy. |
+| `invalidate` | Delete the cached copy only. |
+
+Each result names its source: `cache`, `database` or `missing`.
+
+- Modules: `db/postgres` and `db/redis`.
+- Parameters: `postgres`, `redis`, `prefix` and `operations` (a JSON list).
+
+```sh
+./bin/ferret-examples run examples/showcase/catalog-cache/main.fql --enable-postgres --enable-redis --param postgres="$EXAMPLES_POSTGRES" --param redis="$EXAMPLES_REDIS" --param prefix=demo --param 'operations=[{"op":"get","sku":"GRINDER"},{"op":"get","sku":"GRINDER"},{"op":"update","sku":"GRINDER","priceCents":7950},{"op":"get","sku":"GRINDER"}]'
+```
+
+On a cold cache:
+
+```
+{"results":[{"op":"get","sku":"GRINDER","source":"database","product":{"sku":"GRINDER","name":"Burr grinder","priceCents":8900,"tags":["equipment"]}},{"op":"get","sku":"GRINDER","source":"cache",…},{"op":"update","sku":"GRINDER","updated":1,"evicted":1},{"op":"get","sku":"GRINDER","source":"database","product":{…,"priceCents":7950,…}}],"sources":[…],"cached":[{"sku":"GRINDER","ttlBounded":true}]}
+```
+
+**Consistency limits.** PostgreSQL and Redis are separate systems, and no
+transaction spans them:
+
+- **Stale reads from outside writes.** A change made in the database
+  directly, without going through `update`, stays invisible until the TTL
+  expires or the key is invalidated. The verification demonstrates this.
+- **Races between writers and readers.** If `update` fails after the
+  database write and before the delete, the old value is served until the
+  TTL. A reader that loads the old row just before an update can cache it
+  just after the delete.
+- **Bounded staleness.** The TTL bounds how long any of these lasts.
+  Missing products are not cached, so they are always read from the
+  database.

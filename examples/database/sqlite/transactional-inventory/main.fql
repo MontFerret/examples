@@ -1,0 +1,49 @@
+// Reserve stock for an order inside an explicit transaction. Either every
+// line is reserved, or nothing changes. Pass --param 'order=[...]' to try
+// another order, for example one that asks for more than is in stock.
+let db = db::sqlite::open({ memory: true })
+
+let schema = [
+  query one `create table stock (sku text primary key, name text not null, quantity integer not null check (quantity >= 0))` in db using sql_exec,
+  query one `create table reservations (id integer primary key, sku text not null references stock(sku), quantity integer not null)` in db using sql_exec
+]
+let seeded = (
+  for item in [["PEN", "Fountain pen", 10], ["INK", "Ink bottle", 4], ["PAD", "Notepad", 0]]
+    return (query one `insert into stock (sku, name, quantity) values (?, ?, ?)` in db using sql_exec with { params: item }).rowsAffected
+)
+
+func reserve(lines) {
+  let tx = db::sqlite::begin(db)
+  // A guarded update changes a row only when enough stock remains, so each
+  // check and decrement is one atomic statement.
+  let results = (
+    for line in lines
+      let updated = query one `update stock set quantity = quantity - ? where sku = ? and quantity >= ?`
+        in tx using sql_exec with { params: [line.quantity, line.sku, line.quantity] }
+      let booked = updated.rowsAffected == 1
+        ? (query one `insert into reservations (sku, quantity) values (?, ?)` in tx using sql_exec with { params: [line.sku, line.quantity] }).rowsAffected
+        : 0
+      return { sku: line.sku, reserved: booked == 1 }
+  )
+  let complete = length(results[* filter not .reserved]) == 0
+  // Finish the transaction exactly once. The parent handle is not queried
+  // while it is open: memory: true would answer from another database
+  // (contrib#170).
+  let finished = complete ? db::sqlite::commit(tx) : db::sqlite::rollback(tx)
+  return { status: complete ? "reserved" : "rejected", lines: results }
+}
+
+// Reject malformed requests before a transaction starts. Binding none would
+// send SQL NULL, and quantity >= NULL silently matches nothing. JSON
+// parameters arrive as floats, so whole numbers are converted to integers.
+let invalid = @order[* filter not is_string(.sku) or not (is_int(.quantity) or is_float(.quantity)) or .quantity <= 0 or math::floor(.quantity) != .quantity]
+let result = length(invalid) > 0
+  ? { status: "invalid", lines: invalid }
+  : reserve(@order[* return { sku: .sku, quantity: to_int(.quantity) }])
+
+// Read the state after the transaction has finished.
+return {
+  order: result,
+  stock: (query `select sku, quantity from stock order by sku` in db using sql),
+  reservations: (query `select sku, quantity from reservations order by id` in db using sql)
+}

@@ -1,0 +1,43 @@
+// Connect to PostgreSQL and run parameterized queries. Pass the connection
+// URL of a disposable database with --param postgres=postgres://... and run
+// with --enable-postgres.
+let db = db::postgres::open({ uri: @postgres })
+
+// Each example resets its own ex_* schema so it can run again, and unquoted
+// column aliases are folded to lower case. Never point the
+// examples at a database whose ex_* schemas you want to keep.
+let reset = [
+  query one `drop schema if exists ex_connecting cascade` in db using sql_exec,
+  query one `create schema ex_connecting` in db using sql_exec,
+  query one `create table ex_connecting.cities (name text primary key, country text not null, population integer not null)` in db using sql_exec
+]
+
+// PostgreSQL numbers its placeholders: $1, $2, ... Each binds one value.
+let loaded = (
+  for city in [["Lisbon", "PT", 545000], ["Porto", "PT", 232000], ["Madrid", "ES", 3300000], ["São Paulo", "BR", 11450000]]
+    return (query one `insert into ex_connecting.cities (name, country, population) values ($1, $2, $3)` in db using sql_exec with { params: city }).rowsAffected
+)
+
+let server = query one `select current_setting('server_version_num')::int >= 180000 as "atLeast18", current_schema() as schema` in db using sql
+
+// A placeholder may appear more than once and in any order.
+let between = query `select name from ex_connecting.cities where population between $2 and $1 order by population desc`
+  in db using sql with { params: [5000000, 500000] }
+
+let portugal = query count `select name from ex_connecting.cities where country = $1` in db using sql with { params: ["PT"] }
+let unicode = query one `select name, population from ex_connecting.cities where name = $1` in db using sql with { params: ["São Paulo"] }
+
+// Configuration and SQL errors are ordinary failures that on error can replace.
+let unknownOption = db::postgres::open({ uri: @postgres, poolSize: 4 }) on error return "unknown option rejected"
+let missingParam = query `select name from ex_connecting.cities where country = $1` in db using sql on error return "parameter $1 has no value"
+let badSql = query `selec name from ex_connecting.cities` in db using sql on error return "syntax error"
+
+return {
+  loaded: sum(loaded),
+  server,
+  between: between[*].name,
+  portugal,
+  unicode,
+  errors: [unknownOption, missingParam, badSql],
+  closed: db::postgres::close(db)
+}

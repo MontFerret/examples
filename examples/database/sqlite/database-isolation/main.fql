@@ -1,0 +1,38 @@
+// Compare private and shared in-memory databases. memory: true gives each
+// handle its own database. A named URI with mode=memory&cache=shared lets
+// handles in the same process share one, but only while a handle is open.
+let first = db::sqlite::open({ memory: true })
+let second = db::sqlite::open({ memory: true })
+
+let created = query one `create table notes (body text)` in first using sql_exec
+let private = {
+  firstHasTable: query exists `select name from sqlite_master where name = 'notes'` in first using sql,
+  secondHasTable: query exists `select name from sqlite_master where name = 'notes'` in second using sql
+}
+
+let uri = "file:database-isolation?mode=memory&cache=shared"
+let writer = db::sqlite::open({ uri })
+let reader = db::sqlite::open({ uri })
+let shared = [
+  query one `create table notes (body text)` in writer using sql_exec,
+  query one `insert into notes (body) values (?)` in writer using sql_exec with { params: ["visible to every handle"] }
+]
+let seen = query one `select body from notes` in reader using sql
+
+// The shared database disappears once its last handle closes.
+let closed = [db::sqlite::close(writer), db::sqlite::close(reader)]
+let reopened = db::sqlite::open({ uri })
+let afterClose = query exists `select name from sqlite_master where name = 'notes'` in reopened using sql
+
+// The memory-only policy rejects anything backed by a file.
+let fileBacked = [
+  db::sqlite::open({ path: "notes.db" }) on error return "rejected",
+  db::sqlite::open({ uri: "file:notes.db" }) on error return "rejected"
+]
+
+return {
+  private,
+  sharedRead: seen.body,
+  sharedAfterLastClose: afterClose,
+  fileBacked
+}

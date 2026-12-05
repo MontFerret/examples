@@ -1,0 +1,5 @@
+[
+  { "sku": "BEAN-1KG", "name": "Coffee beans 1 kg", "priceCents": 2400, "tags": ["coffee", "beans"] },
+  { "sku": "GRINDER", "name": "Burr grinder", "priceCents": 8900, "tags": ["equipment"] },
+  { "sku": "KETTLE", "name": "Gooseneck kettle", "priceCents": 5900, "tags": ["equipment", "water"] }
+]

@@ -1,0 +1,9 @@
+[
+  { "orderId": "A-1001", "customer": "ada@example.com", "lines": [{ "sku": "BEAN-1KG", "quantity": 2 }, { "sku": "FILTER-100", "quantity": 1 }] },
+  { "orderId": "A-1002", "customer": "grace@example.com", "lines": [{ "sku": "GRINDER", "quantity": 1 }, { "sku": "KETTLE", "quantity": 1 }] },
+  { "orderId": "A-1003", "customer": "", "lines": [{ "sku": "BEAN-1KG", "quantity": 1 }] },
+  { "orderId": "A-1004", "customer": "linus@example.com", "lines": [{ "sku": "TEAPOT", "quantity": 1 }, { "sku": "BEAN-1KG", "quantity": 0 }] },
+  { "orderId": "A-1001", "customer": "mallory@example.com", "lines": [{ "sku": "BEAN-1KG", "quantity": 1 }] },
+  { "orderId": "A-1005", "customer": "grace@example.com", "lines": [{ "sku": "GRINDER", "quantity": 2 }] },
+  { "orderId": "A-1006", "customer": "alan@example.com", "lines": [{ "sku": "BEAN-1KG", "quantity": 3 }, { "sku": "BEAN-1KG", "quantity": 1 }] }
+]

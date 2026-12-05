@@ -1,0 +1,37 @@
+// Create sessions that expire on their own. set ... nx ex writes only when
+// the key is absent and attaches a lifetime in one atomic command. Run with
+// --enable-redis and --param redis=... --param prefix=demo.
+let redis = db::redis::open({ url: @redis })
+let session = @prefix + ":session:abc123"
+let reset = query one "del $session" in redis using redis_exec with { session }
+
+// The first write wins. A second nx write returns none and changes nothing.
+let created = query one "set $session $user nx ex $ttl" in redis using redis_exec with { session, user: "ada", ttl: 1800 }
+let duplicate = query one "set $session $user nx ex $ttl" in redis using redis_exec with { session, user: "mallory", ttl: 1800 }
+let owner = query one "get $session" in redis using redis with { session }
+
+// ttl reports whole seconds left: -1 means no expiry, -2 a missing key.
+// The value can drop by a second while the program runs.
+let remaining = query one "ttl $session" in redis using redis with { session }
+
+// expire shortens the lifetime; xx updates only an existing key.
+let shortened = query one "expire $session $seconds xx" in redis using redis_exec with { session, seconds: 1 }
+let extendedMissing = query one "expire $prefix:session:none 60 xx" in redis using redis_exec with { prefix: @prefix }
+
+// Wait past the lifetime. A blocking read with an operation timeout stays
+// bounded: blpop gives up after 1.5 s and returns none.
+let waited = query one "blpop $prefix:never-filled 1.5" in redis using redis_exec with { prefix: @prefix } options { timeout: "5s" }
+
+let afterExpiry = query one "get $session" in redis using redis with { session }
+
+return {
+  created,
+  duplicate,
+  owner,
+  ttlWithinBounds: remaining > 1790 and remaining <= 1800,
+  shortened,
+  extendedMissing,
+  waited,
+  afterExpiry,
+  ttlAfterExpiry: query one "ttl $session" in redis using redis with { session }
+}

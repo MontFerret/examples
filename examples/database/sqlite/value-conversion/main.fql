@@ -1,0 +1,57 @@
+// See how SQLite values become Ferret values. JSON cannot show every type, so
+// the result reports the Ferret type name next to each value.
+let db = db::sqlite::open({ memory: true })
+
+let schema = query one `
+  create table samples (
+    label text primary key,
+    int_value integer,
+    real_value real,
+    text_value text,
+    blob_value blob
+  )
+` in db using sql_exec
+
+let rows = [
+  ["large integer", 9007199254740993, none, none, none],
+  ["negative", -42, -0.5, none, none],
+  ["text", none, none, "Grüße, 世界", none],
+  ["empty text", none, none, "", none],
+  ["binary", none, none, none, to_binary("Ferret")],
+  ["empty binary", none, none, none, to_binary("")],
+  ["boolean true", true, none, none, none],
+  ["nulls", none, none, none, none]
+]
+let inserted = (
+  for row in rows
+    return (query one `insert into samples values (?, ?, ?, ?, ?)` in db using sql_exec with { params: row }).rowsAffected
+)
+
+let converted = (
+  for row in (query `select * from samples order by rowid` in db using sql)
+    return {
+      label: row.label,
+      int: { value: row.int_value, type: typename(row.int_value) },
+      real: { value: row.real_value, type: typename(row.real_value) },
+      text: { value: row.text_value, type: typename(row.text_value) },
+      blob: { text: is_binary(row.blob_value) ? to_string(row.blob_value) : none, type: typename(row.blob_value) }
+    }
+)
+
+// SQLite stores booleans as integers and reports its own storage class.
+let storage = query `select label, typeof(int_value) as int, typeof(blob_value) as blob from samples where label in ('boolean true', 'empty binary') order by label` in db using sql
+
+// Precision: an integer above 2^53 survives the round trip exactly.
+let exact = query one `select int_value = ? as same from samples where label = 'large integer'` in db using sql with { params: [9007199254740993] }
+
+// Date and time columns cannot be read yet (contrib#171), so store
+// timestamps as ISO 8601 text and parse them in FQL.
+let stamped = query one `select ? as at` in db using sql with { params: ["2026-03-04T05:06:07Z"] }
+
+return {
+  inserted: sum(inserted),
+  converted,
+  storage,
+  largeIntegerExact: exact.same == 1,
+  timestamp: { text: stamped.at, parsed: typename(datetime::parse(stamped.at, "2006-01-02T15:04:05Z07:00")) }
+}

@@ -11,6 +11,9 @@ import (
 
 	archivemodule "github.com/MontFerret/contrib/modules/archive"
 	csvmodule "github.com/MontFerret/contrib/modules/csv"
+	postgresmodule "github.com/MontFerret/contrib/modules/db/postgres"
+	redismodule "github.com/MontFerret/contrib/modules/db/redis"
+	sqlitemodule "github.com/MontFerret/contrib/modules/db/sqlite"
 	pdfmodule "github.com/MontFerret/contrib/modules/document/pdf"
 	xlsxmodule "github.com/MontFerret/contrib/modules/document/xlsx"
 	restmodule "github.com/MontFerret/contrib/modules/net/rest"
@@ -45,6 +48,12 @@ type Config struct {
 	// BrowserOrigins restricts the CDP driver to these exact origins through
 	// browser-wide request interception. Empty means unrestricted.
 	BrowserOrigins []string
+	// Postgres registers db::postgres. The module dials whatever destination
+	// the FQL program names: neither Ferret's network policy nor this host
+	// can restrict it, so it stays absent unless the operator opts in.
+	Postgres bool
+	// Redis registers db::redis under the same rules as Postgres.
+	Redis bool
 }
 
 // Host owns the engine and the HTML drivers registered in it. The caller
@@ -103,10 +112,27 @@ func New(root string, log io.Writer, config Config, options ...ferret.Option) (*
 			articlemodule.New(),
 			robotsmodule.New(),
 			sitemapmodule.New(),
+			// SQLite runs in process. The module opens file paths through
+			// the OS, outside the rooted read-only filesystem, so the host
+			// admits only in-memory databases.
+			sqlitemodule.New(sqlitemodule.WithMemoryOnly()),
 		),
 		ferret.WithFunctionsRegistrar(func(ns value.Namespace) {
 			ns.Namespace("demo").Function().A1().Add("greet", greet)
 		}),
+	}
+
+	// Network-backed databases are explicit capabilities. Connection
+	// strings arrive as session parameters and are never logged here.
+	var databases []ferret.Module
+	if config.Postgres {
+		databases = append(databases, postgresmodule.New())
+	}
+	if config.Redis {
+		databases = append(databases, redismodule.New())
+	}
+	if len(databases) > 0 {
+		base = append(base, ferret.WithModules(databases...))
 	}
 
 	engine, err := ferret.New(append(base, options...)...)

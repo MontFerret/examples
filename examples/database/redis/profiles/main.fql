@@ -1,0 +1,46 @@
+// Store user profiles as hashes. With RESP3, the default protocol, hgetall
+// returns a map that becomes a Ferret object. Run with --enable-redis and
+// --param redis=... --param prefix=demo.
+let redis = db::redis::open({ url: @redis })
+
+// Remove the keys this example writes, so it can run again with one prefix.
+let reset = query one "del $prefix:user:1 $prefix:user:2 $prefix:user:3" in redis using redis_exec with { prefix: @prefix }
+
+let users = [
+  { id: 1, name: "Ada Lovelace", city: "London", plan: "pro", logins: 42 },
+  { id: 2, name: "Grace Hopper", city: "New York", plan: "free", logins: 7 },
+  { id: 3, name: "Ana María", city: "São Paulo", plan: "pro", logins: 19 }
+]
+
+// Each field and value is its own argument. Integers are sent as numbers.
+let saved = (
+  for user in users
+    return query one "hset $prefix:user:$id name $name city $city plan $plan logins $logins"
+      in redis using redis_exec with { prefix: @prefix, id: user.id, name: user.name, city: user.city, plan: user.plan, logins: user.logins }
+)
+
+let bumped = query one "hincrby $prefix:user:$id logins 1" in redis using redis_exec with { prefix: @prefix, id: 2 }
+
+// Redis stores every hash value as a string; convert where a number is needed.
+let profiles = (
+  for id in [1, 2, 3, 4]
+    let raw = query one "hgetall $prefix:user:$id" in redis using redis with { prefix: @prefix, id }
+    return {
+      id: id,
+      found: length(keys(raw)) > 0,
+      type: typename(raw),
+      name: raw.name,
+      plan: raw.plan,
+      logins: raw.logins == none ? none : to_int(raw.logins)
+    }
+)
+
+let fields = query "hmget $prefix:user:$id name plan missing" in redis using redis with { prefix: @prefix, id: 3 }
+
+return {
+  saved,
+  bumped,
+  profiles,
+  fields,
+  pro: (for p in profiles filter p.plan == "pro" sort p.logins desc return p.name)
+}

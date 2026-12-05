@@ -1,0 +1,47 @@
+// Store, read, count and delete string values. Run with --enable-redis and
+// pass --param redis=redis://127.0.0.1:6379/0 --param prefix=demo. Every key
+// starts with the prefix, and @note is stored exactly as given.
+let redis = db::redis::open({ url: @redis })
+
+// Remove the keys this example writes, so it can run again with one prefix.
+let reset = query one 'del $prefix:greeting $prefix:note "$prefix:quoted key" $prefix:visits' in redis using redis_exec with { prefix: @prefix }
+
+// redis_exec runs any command, including writes. A standalone $name binds its
+// value as one argument, whatever it contains: spaces, quotes, Unicode, $ or
+// line breaks never split it or start another command. $prefix:greeting
+// builds one argument from the binding and the text after it.
+let greeting = `Olá, "world" — it's $5 & 💡`
+let written = [
+  query one "set $prefix:greeting $greeting" in redis using redis_exec with { prefix: @prefix, greeting },
+  query one "set $prefix:note $note" in redis using redis_exec with { prefix: @prefix, note: @note },
+  // Quotes keep literal whitespace together; \$ is a literal dollar sign.
+  query one 'set "$prefix:quoted key" "costs \$5 today"' in redis using redis_exec with { prefix: @prefix }
+]
+
+// The redis dialect accepts read-only commands only.
+let read = {
+  greeting: query one "get $prefix:greeting" in redis using redis with { prefix: @prefix },
+  note: query one "get $prefix:note" in redis using redis with { prefix: @prefix },
+  quoted: query one 'get "$prefix:quoted key"' in redis using redis with { prefix: @prefix },
+  missing: query one "get $prefix:missing" in redis using redis with { prefix: @prefix },
+  rejectedWrite: query one "set $prefix:blocked 1" in redis using redis with { prefix: @prefix } on error return "redis dialect is read-only"
+}
+
+// Counters are atomic on the server. incr returns the new value as an integer.
+let counts = (for i in 1..3 return query one "incr $prefix:visits" in redis using redis_exec with { prefix: @prefix })
+let byFive = query one "incrby $prefix:visits $step" in redis using redis_exec with { prefix: @prefix, step: 5 }
+let wrongType = query one "incr $prefix:greeting" in redis using redis_exec with { prefix: @prefix } on error return "value is not an integer"
+
+// del reports how many of the named keys existed.
+let deleted = query one "del $prefix:greeting $prefix:missing" in redis using redis_exec with { prefix: @prefix }
+
+return {
+  written,
+  read,
+  sameText: read.greeting == greeting and read.note == @note,
+  counts,
+  byFive,
+  wrongType,
+  deleted,
+  afterDelete: query one "exists $prefix:greeting" in redis using redis with { prefix: @prefix }
+}

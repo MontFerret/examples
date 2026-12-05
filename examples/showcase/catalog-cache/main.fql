@@ -1,0 +1,102 @@
+// A product lookup that keeps a cache-aside copy in Redis in front of
+// PostgreSQL. Each operation reports where its answer came from.
+//
+//   get         Redis first; on a miss read PostgreSQL, normalize, cache with a TTL.
+//   update      Write PostgreSQL, then delete the cached copy.
+//   invalidate  Delete the cached copy only.
+//
+// Run with --enable-postgres --enable-redis and --param postgres=<url>
+// --param redis=<url> --param prefix=<key prefix> --param 'operations=[...]'.
+// PostgreSQL and Redis are separate systems: no transaction spans both. See
+// the README for the consistency limits of this pattern.
+let pg = db::postgres::open({ uri: @postgres })
+let redis = db::redis::open({ url: @redis })
+let ttl = 300
+
+// Seed the catalog once. Later runs keep updated prices.
+let schema = [
+  query one `create schema if not exists showcase_catalog` in pg using sql_exec,
+  query one `create table if not exists showcase_catalog.products (sku text primary key, name text not null, price numeric(10, 2) not null, tags text[] not null, updated_at timestamptz not null default now())` in pg using sql_exec
+]
+let seeded = (
+  for p in encoding::json_parse(to_string(io::fs::read("products.json")))
+    // Parameters are scalars, so the tag list travels as JSON text.
+    return (query one `
+      insert into showcase_catalog.products (sku, name, price, tags)
+      values ($1, $2, $3::numeric / 100, array(select jsonb_array_elements_text($4::jsonb)))
+      on conflict (sku) do nothing
+    ` in pg using sql_exec with { params: [p.sku, p.name, p.priceCents, encoding::json_stringify(p.tags)] }).rowsAffected
+)
+
+func cacheKey(sku) => @prefix + ":product:" + sku
+
+// PostgreSQL returns numeric as a decimal string, and the query turns the tag
+// array into JSON text. The cached document is the normalized shape, so a
+// cache hit needs no conversion.
+func normalize(row) => {
+  sku: row.sku,
+  name: row.name,
+  priceCents: to_int(math::round(to_float(row.price) * 100)),
+  tags: encoding::json_parse(row.tags)
+}
+
+func getProduct(sku) {
+  let cached = query one "get $key" in redis using redis with { key: cacheKey(sku) }
+  let row = cached != none
+    ? none
+    : query one `select sku, name, price, array_to_json(tags)::text as tags from showcase_catalog.products where sku = $1` in pg using sql with { params: [sku] }
+  let product = cached != none ? encoding::json_parse(cached) : (row == none ? none : normalize(row))
+  // Only found products are cached; a miss for an unknown SKU is not.
+  let stored = cached == none and product != none
+    ? query one "set $key $doc ex $ttl" in redis using redis_exec with { key: cacheKey(sku), doc: encoding::json_stringify(product), ttl }
+    : none
+  return {
+    op: "get",
+    sku: sku,
+    source: cached != none ? "cache" : (product != none ? "database" : "missing"),
+    product: product
+  }
+}
+
+func updatePrice(sku, priceCents) {
+  // The database is the source of truth: write it first, then drop the
+  // cached copy so the next read loads the new value.
+  let updated = query one `update showcase_catalog.products set price = $2::numeric / 100, updated_at = now() where sku = $1`
+    in pg using sql_exec with { params: [sku, priceCents] }
+  let evicted = query one "del $key" in redis using redis_exec with { key: cacheKey(sku) }
+  return { op: "update", sku: sku, updated: updated.rowsAffected, evicted: evicted }
+}
+
+func invalidate(sku) {
+  let evicted = query one "del $key" in redis using redis_exec with { key: cacheKey(sku) }
+  return { op: "invalidate", sku: sku, evicted: evicted }
+}
+
+// Operations run in order, so each one sees the effects of the previous.
+let results = (
+  for op in @operations
+    return match op.op {
+      "get" => getProduct(op.sku),
+      "update" => updatePrice(op.sku, to_int(op.priceCents)),
+      "invalidate" => invalidate(op.sku),
+      _ => { op: op.op, sku: op.sku, error: "unknown operation" }
+    }
+)
+
+return {
+  results,
+  sources: (
+    for r in results
+      filter r.op == "get"
+      collect source = r.source with count into lookups
+      sort source
+      return { source, lookups }
+  ),
+  cached: (
+    for sku in unique(@operations[*].sku)
+      let remaining = query one "ttl $key" in redis using redis with { key: cacheKey(sku) }
+      filter remaining > 0
+      sort sku
+      return { sku, ttlBounded: remaining <= ttl }
+  )
+}

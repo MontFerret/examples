@@ -1,0 +1,49 @@
+// See how PostgreSQL types become Ferret values. JSON cannot show every type,
+// so each entry reports the Ferret type name next to the value.
+let db = db::postgres::open({ uri: @postgres })
+let setup = [
+  query one `drop schema if exists ex_native_types cascade` in db using sql_exec,
+  query one `create schema ex_native_types` in db using sql_exec,
+  query one `
+    create table ex_native_types.samples (
+      id int primary key,
+      big bigint, exact numeric(30, 10), approx double precision, flag boolean,
+      bytes bytea, at timestamptz, day date, doc jsonb, ident uuid, note text
+    )
+  ` in db using sql_exec
+]
+
+// A DateTime parameter binds as a timestamp. The other values are scalars.
+let at = datetime::parse("2026-03-04T05:06:07Z", "2006-01-02T15:04:05Z07:00")
+let inserted = [
+  query one `insert into ex_native_types.samples values (1, $1, $2, $3, $4, $5, $6, '2026-03-04', '{"tags": ["a", "b"]}', 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', $7)`
+    in db using sql_exec with { params: [9223372036854775807, "12345678901234567890.0123456789", 0.1, true, to_binary("Ferret"), at, "Grüße"] },
+  query one `insert into ex_native_types.samples (id, flag, bytes, note) values (2, false, $1, $2)`
+    in db using sql_exec with { params: [to_binary(""), ""] },
+  query one `insert into ex_native_types.samples (id) values (3)` in db using sql_exec
+]
+
+let rows = query `select * from ex_native_types.samples order by id` in db using sql
+let full = rows[0]
+let empty = rows[1]
+let nulls = rows[2]
+
+// Timestamps arrive in the host's local time zone. Compare instants, not text.
+let epoch = datetime::parse("1970-01-01T00:00:00Z", "2006-01-02T15:04:05Z07:00")
+
+return {
+  bigint: { value: full.big, type: typename(full.big) },
+  numeric: { value: full.exact, type: typename(full.exact) },
+  double: { value: full.approx, type: typename(full.approx) },
+  boolean: { values: [full.flag, empty.flag], type: typename(full.flag) },
+  bytea: { text: to_string(full.bytes), emptyLength: length(empty.bytes), type: typename(full.bytes) },
+  timestamptz: { type: typename(full.at), epochSeconds: to_int(datetime::diff(epoch, full.at, "s")), sameInstant: datetime::diff(at, full.at, "s") == 0 },
+  date: { type: typename(full.day), epochHours: to_int(datetime::diff(epoch, full.day, "h")) },
+  // jsonb arrives as raw bytes; decode it explicitly (contrib#172).
+  jsonb: { type: typename(full.doc), decoded: encoding::json_parse(to_string(full.doc)) },
+  uuid: { value: full.ident, type: typename(full.ident) },
+  text: { values: [full.note, empty.note], types: [typename(full.note), typename(empty.note)] },
+  nulls: [nulls.big, nulls.exact, nulls.at, nulls.doc, nulls.note],
+  // SQL decides precision: numeric arithmetic stays exact, double does not.
+  arithmetic: query one `select 0.1::numeric + 0.2::numeric as "exact", 0.1::float8 + 0.2::float8 as "approx"` in db using sql
+}

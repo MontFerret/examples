@@ -1,0 +1,66 @@
+// Let PostgreSQL join and aggregate, then finish the report in FQL. Numeric
+// aggregates such as avg() arrive as exact decimal strings, so the program
+// decides how to convert them. Pass --param since=2024-02-01.
+let db = db::postgres::open({ uri: @postgres })
+let setup = [
+  query one `drop schema if exists ex_reporting cascade` in db using sql_exec,
+  query one `create schema ex_reporting` in db using sql_exec,
+  query one `create table ex_reporting.customers (id int primary key, name text not null, tier text not null)` in db using sql_exec,
+  query one `create table ex_reporting.products (sku text primary key, category text not null, price numeric(10,2) not null)` in db using sql_exec,
+  query one `create table ex_reporting.orders (id int primary key, customer_id int not null references ex_reporting.customers, placed date not null)` in db using sql_exec,
+  query one `create table ex_reporting.order_lines (order_id int references ex_reporting.orders, sku text references ex_reporting.products, quantity int not null, primary key (order_id, sku))` in db using sql_exec,
+  query one `insert into ex_reporting.customers values (1, 'Ada', 'pro'), (2, 'Brian', 'free'), (3, 'Chen', 'pro'), (4, 'Dana', 'free')` in db using sql_exec,
+  query one `insert into ex_reporting.products values ('KB', 'hardware', 49.99), ('MS', 'hardware', 19.95), ('SUB', 'service', 9.00), ('CAB', 'hardware', 4.50)` in db using sql_exec,
+  query one `insert into ex_reporting.orders values (10, 1, '2024-01-15'), (11, 1, '2024-02-20'), (12, 2, '2024-02-03'), (13, 3, '2024-03-01'), (14, 3, '2024-03-09')` in db using sql_exec,
+  query one `insert into ex_reporting.order_lines values (10, 'KB', 1), (10, 'CAB', 2), (11, 'SUB', 12), (12, 'MS', 1), (13, 'KB', 2), (13, 'MS', 2), (14, 'SUB', 1)` in db using sql_exec
+]
+
+// SQL owns joins, filters on indexed columns and arithmetic on numeric.
+let rows = query `
+  select c.name, c.tier, p.category,
+         count(distinct o.id) as orders,
+         sum(l.quantity) as units,
+         sum(l.quantity * p.price) as revenue,
+         round(avg(p.price), 2) as avg_price
+  from ex_reporting.customers c
+  join ex_reporting.orders o on o.customer_id = c.id
+  join ex_reporting.order_lines l on l.order_id = o.id
+  join ex_reporting.products p on p.sku = l.sku
+  where o.placed >= $1::date
+  group by c.name, c.tier, p.category
+  order by c.name, p.category
+` in db using sql with { params: [@since] }
+
+// FQL owns the presentation: one entry per customer with nested categories,
+// and money converted from exact decimal text to cents.
+func cents(decimal) => math::round(to_float(decimal) * 100)
+
+let customers = (
+  // rows[*] groups a copy. Core alpha.64 overwrites a let that a grouped
+  // collect iterates (ferret#1155).
+  for row in rows[*]
+    collect name = row.name, tier = row.tier into lines = row
+    let revenueCents = sum(lines[* return cents(.revenue)])
+    sort revenueCents desc, name
+    return {
+      name: name,
+      tier: tier,
+      revenue: revenueCents / 100,
+      categories: lines[* return { category: .category, orders: .orders, units: .units, revenue: .revenue, avgPrice: .avg_price }]
+    }
+)
+
+// Customers without orders in the period come from a separate anti-join.
+let idle = query `
+  select name from ex_reporting.customers c
+  where not exists (select 1 from ex_reporting.orders o where o.customer_id = c.id and o.placed >= $1::date)
+  order by name
+` in db using sql with { params: [@since] }
+
+return {
+  since: @since,
+  customers,
+  idle: idle[*].name,
+  revenueType: typename(rows[0].revenue),
+  totalRevenue: sum(customers[* return math::round(.revenue * 100)]) / 100
+}

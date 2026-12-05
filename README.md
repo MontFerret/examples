@@ -54,9 +54,13 @@ example teaches, its parameters, and its expected output.
 11. [Browser automation](examples/browser/README.md): JavaScript-rendered
     pages, waiting, forms, navigation, infinite scrolling, network events,
     cookies, frames, screenshots, and PDFs.
-12. [Showcase](examples/showcase/README.md): a multi-format ETL pipeline, an
-    application log analyzer, a website audit, a news digest, and a dynamic
-    product catalog.
+12. [Databases](examples/database/README.md): SQLite, PostgreSQL and Redis
+    queries, parameter binding, transactions and rollback, constraints,
+    type conversion, upserts, sorted sets, expiring sessions, and streams.
+13. [Showcase](examples/showcase/README.md): a multi-format ETL pipeline, an
+    application log analyzer, a website audit, a news digest, a dynamic
+    product catalog, order processing, multi-source data synchronization,
+    and a cached product catalog.
 
 Pass any source file to `run` using a relative or absolute path. Relative FQL
 file reads resolve from the script's directory, so you can keep assets beside
@@ -83,6 +87,23 @@ pass its address:
 
 Use static parsing for server-rendered HTML. Use the browser when content is
 built by JavaScript or needs clicks, navigation or cookies.
+
+## Database examples
+
+SQLite examples run in process with in-memory databases and need nothing
+else. File-backed SQLite is disabled. PostgreSQL and Redis are network
+capabilities that the runner registers only on request:
+
+```sh
+make database-services
+./bin/ferret-examples run examples/database/redis/leaderboard/main.fql --enable-redis --param redis=redis://127.0.0.1:6379/0 --param prefix=demo
+```
+
+`--enable-postgres` and `--enable-redis` let a program connect to **any**
+PostgreSQL or Redis server it names. Ferret's network policy and
+`--allow-loopback` do not cover them. Use them only with trusted programs
+and disposable servers. `make verify-database` runs the database tests
+against pinned containers. See the [database README](examples/database/README.md).
 
 ## Connect a Wire client
 

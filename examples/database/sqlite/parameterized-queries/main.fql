@@ -1,0 +1,46 @@
+// Bind values with ? placeholders and compare the query cardinality forms.
+// Pass --param 'search=O'\''Brien; drop table people' to see that a hostile
+// value stays a value.
+let db = db::sqlite::open({ memory: true })
+
+let schema = query one `create table people (id integer primary key, name text not null, city text not null)`
+  in db using sql_exec
+
+let people = [
+  ["Ada", "London"],
+  ["O'Brien; drop table people", "Dublin"],
+  ["Grace", "New York"],
+  ["Alan", "London"]
+]
+let loaded = (
+  for person in people
+    return (query one `insert into people (name, city) values (?, ?)` in db using sql_exec with { params: person }).rowsAffected
+)
+
+// Positional parameters are the only binding form. The value is compared as
+// text, so quotes and semicolons have no SQL meaning.
+let byName = query `select id, name from people where name = ? order by id`
+  in db using sql with { params: [@search] }
+
+let london = query `select name from people where city = ? order by name` in db using sql with { params: ["London"] }
+
+// Cardinality modifiers post-process the rows the SQL returns. They do not add
+// LIMIT, COUNT(*) or EXISTS to the statement.
+let first = query one `select name from people where city = ? order by name` in db using sql with { params: ["London"] }
+let paris = query one `select name from people where city = ?` in db using sql with { params: ["Paris"] }
+let londonCount = query count `select id from people where city = ?` in db using sql with { params: ["London"] }
+let parisExists = query exists `select id from people where city = ?` in db using sql with { params: ["Paris"] }
+
+// The table survived the hostile value.
+let total = query one `select count(*) as total from people` in db using sql
+
+return {
+  loaded: sum(loaded),
+  matches: byName,
+  london: london[*].name,
+  first: first.name,
+  paris: paris,
+  londonCount: londonCount,
+  parisExists: parisExists,
+  peopleTotal: total.total
+}

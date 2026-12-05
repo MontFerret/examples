@@ -1,0 +1,49 @@
+// Rank players with a sorted set. Redis keeps members ordered by score; FQL
+// joins the ranking with player details and shapes the result. Run with
+// --enable-redis and --param redis=... --param prefix=demo.
+let redis = db::redis::open({ url: @redis })
+let board = @prefix + ":leaderboard"
+let reset = query one "del $board" in redis using redis_exec with { board }
+
+let players = {
+  ada: { name: "Ada", country: "GB" },
+  grace: { name: "Grace", country: "US" },
+  linus: { name: "Linus", country: "FI" },
+  yukihiro: { name: "Yukihiro", country: "JP" },
+  margaret: { name: "Margaret", country: "US" }
+}
+
+let rounds = [
+  ["ada", 120], ["grace", 95], ["linus", 95], ["yukihiro", 60],
+  ["ada", 15], ["margaret", 140], ["yukihiro", 70]
+]
+// zincrby adds to a score and returns the new total as a float.
+let scored = (for round in rounds return query one "zincrby $board $points $player" in redis using redis_exec with { board, points: round[1], player: round[0] })
+
+// withscores returns [member, score] pairs. Equal scores are ordered by member.
+let top = query "zrevrange $board 0 2 withscores" in redis using redis with { board }
+let rank = query one "zrevrank $board $player" in redis using redis with { board, player: "linus" }
+let unranked = query one "zrevrank $board $player" in redis using redis with { board, player: "nobody" }
+let inRange = query count "zrangebyscore $board $min $max" in redis using redis with { board, min: 100, max: "+inf" }
+
+let leaders = (
+  for entry, i in top
+    let player = players[entry[0]]
+    return { rank: i + 1, name: player.name, country: player.country, score: entry[1] }
+)
+
+let byCountry = (
+  for entry in (query "zrange $board 0 -1 withscores" in redis using redis with { board })
+    collect country = players[entry[0]].country aggregate total = sum(entry[1])
+    sort total desc, country
+    return { country, total }
+)
+
+return {
+  scored,
+  leaders,
+  linusRank: rank + 1,
+  unranked,
+  atLeast100: inRange,
+  byCountry
+}

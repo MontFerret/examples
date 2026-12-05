@@ -1,0 +1,4 @@
+email,name,country,plan
+ada@example.com,Ada Lovelace,GB,enterprise
+grace@example.com,Grace Hopper,US,team
+linus@example.com,Linus Torvalds,FI,free
