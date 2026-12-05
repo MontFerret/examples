@@ -1,0 +1,70 @@
+// Extract orders from CSV, enrich them from JSON and YAML, and load a clean fact table.
+
+// Extract: three sources in three formats.
+let rows = csv::decode(to_string(io::fs::read("orders.csv")))
+let products = object::from_entries((
+  for product in encoding::json_parse(to_string(io::fs::read("products.json")))
+    return [product.sku, product]
+))
+let fx = yaml::decode(io::fs::read("fx.yaml"))
+
+// Transform: normalize each row and keep parse failures as none.
+let orders = (
+  for row, index in rows
+    return {
+      line: index + 2,
+      id: row.order_id,
+      date: datetime::parse(row.date, "2006-01-02")?,
+      sku: upper(row.sku),
+      quantity: to_int(row.qty)?,
+      unitPrice: to_float(row.unit_price)?,
+      currency: upper(row.currency),
+      customer: row.customer,
+      // An order id seen on an earlier line is a duplicate delivery.
+      duplicate: row.order_id in arrays::slice(rows, 0, index)[*].order_id
+    }
+)
+
+// The first failing rule explains why a row is rejected.
+func rejection(order) => match {
+  when order.duplicate => "duplicate order",
+  when order.date == none => "invalid date",
+  when order.quantity == none or order.quantity <= 0 => "invalid quantity",
+  when products[order.sku] == none => "unknown product",
+  when fx.rates[order.currency] == none => "unsupported currency",
+  _ => none,
+}
+
+let checked = (for order in orders return { order: order, reason: rejection(order) })
+
+// Load: monetary values are rounded once, to whole cents in the base currency.
+let facts = (
+  for item in checked
+    filter item.reason == none
+    let order = item.order
+    let cents = math::round(order.quantity * order.unitPrice * fx.rates[order.currency] * 100)
+    return {
+      order: order.id,
+      date: datetime::format(order.date, "2006-01-02"),
+      customer: order.customer,
+      product: products[order.sku].name,
+      category: products[order.sku].category,
+      quantity: order.quantity,
+      amountCents: cents
+    }
+)
+
+return {
+  currency: fx.base,
+  loaded: collections::count(facts),
+  rejected: checked[* filter .reason != none return { line: .order.line, order: .order.id, reason: .reason }],
+  facts: facts,
+  byCategory: (
+    // facts[*] groups a copy. Core alpha.64 overwrites a let that a grouped collect iterates (ferret#1155).
+    for fact in facts[*]
+      collect category = fact.category aggregate orders = count(fact), cents = sum(fact.amountCents)
+      sort cents desc
+      return { category: category, orders: orders, revenue: cents / 100 }
+  ),
+  total: math::sum(facts[*].amountCents) / 100
+}

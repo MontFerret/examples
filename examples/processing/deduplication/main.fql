@@ -1,0 +1,57 @@
+// Find duplicate contacts across sources and merge each group into one record.
+let rows = csv::decode(to_string(io::fs::read("contacts.csv")))
+
+// Sources are trusted in this order when two records disagree.
+let sourceRank = { crm: 1, events: 2, newsletter: 3 }
+
+let contacts = (
+  for row in rows
+    let digits = regex_replace(row.phone, "[^0-9]", "")
+    return {
+      ...row,
+      email: trim(row.email) == "" ? none : lower(trim(row.email)),
+      // The last ten digits ignore country codes and trunk prefixes.
+      phoneKey: digits == "" ? none : right(digits, 10),
+      rank: sourceRank[row.source]
+    }
+)
+
+// A record without an email joins the group of a record that shares its phone.
+// Records with neither identifier stay on their own.
+func matchKey(contact) => contact.email
+  ?? arrays::first(contacts[* filter .email != none and .phoneKey != none and .phoneKey == contact.phoneKey return .email])
+  ?? contact.phoneKey
+  ?? contact.id
+
+// The first non-empty value in trust order wins for each field.
+func pick(records, field) => arrays::first(records[* filter .[field] != none and .[field] != "" return .[field]])
+
+let merged = (
+  for contact in contacts
+    collect key = matchKey(contact) into group = contact
+    let ranked = (for record in group sort record.rank, record.updated desc return record)
+    sort key
+    return {
+      key: key,
+      name: pick(ranked, "name"),
+      email: pick(ranked, "email"),
+      phone: pick(ranked, "phone"),
+      company: pick(ranked, "company"),
+      sources: arrays::sorted(group[*].id),
+      lastUpdated: arrays::last(arrays::sorted(group[*].updated))
+    }
+)
+
+return {
+  records: collections::count(rows),
+  unique: collections::count(merged),
+  duplicatesRemoved: collections::count(rows) - collections::count(merged),
+  contacts: merged,
+  // Equal names are not proof of identity, so they are flagged for review instead of merged.
+  needsReview: (
+    for contact in merged
+      collect name = lower(contact.name) into keys = contact.key
+      filter collections::count(keys) > 1
+      return { name: name, keys: keys }
+  )
+}

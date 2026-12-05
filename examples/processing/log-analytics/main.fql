@@ -1,0 +1,60 @@
+// Parse an HTTP access log and summarize traffic, errors and latency per route.
+let slowMs = @slowMs
+let pattern = "^([^ ]+) ([A-Z]+) ([^ ]+) ([0-9]{3}) ([0-9]+)ms$"
+
+let lines = (
+  for text, index in split(to_string(io::fs::read("access.log")), "\n")
+    filter trim(text) != ""
+    return { number: index + 1, text: text, match: regex_find(text, pattern) }
+)
+
+let requests = (
+  for line in lines
+    filter line.match != none
+    let [time, method, path, status, ms] = line.match.groups
+    return {
+      line: line.number,
+      method: method,
+      // Numeric path segments become :id so /api/orders/42 and /api/orders/7 group together.
+      route: regex_replace(path, "/[0-9]+", "/:id"),
+      status: to_int(status),
+      ms: to_int(ms)
+    }
+)
+
+// Health checks are probes, not user traffic.
+let traffic = requests[* filter .route != "/health"]
+let latencies = traffic[*].ms
+
+return {
+  lines: collections::count(lines),
+  parsed: collections::count(requests),
+  malformed: lines[* filter .match == none return { line: .number, text: .text }],
+  statusClasses: (
+    // traffic[*] groups a copy. Core alpha.64 overwrites a let that a grouped collect iterates (ferret#1155).
+    for request in traffic[*]
+      collect class = fmt("{}xx", math::floor(request.status / 100)) with count into total
+      sort class
+      return { class: class, requests: total }
+  ),
+  routes: (
+    for request in traffic[*]
+      collect method = request.method, route = request.route into calls = request
+      let durations = calls[*].ms
+      sort collections::count(calls) desc, route, method
+      return {
+        route: concat(method, " ", route),
+        requests: collections::count(calls),
+        serverErrors: collections::count(calls[* filter .status >= 500]),
+        avgMs: math::round(math::mean(durations)),
+        maxMs: math::max(durations)
+      }
+  ),
+  slowRequests: (
+    for request in traffic
+      filter request.ms >= slowMs
+      sort request.ms desc
+      return { line: request.line, route: concat(request.method, " ", request.route), status: request.status, ms: request.ms }
+  ),
+  latency: { median: math::median(latencies), p90: math::percentile(latencies, 90) }
+}

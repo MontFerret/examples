@@ -1,0 +1,11 @@
+[service]
+port = 80
+
+[database]
+host = "db.internal"
+
+[database.pool]
+max = 50
+
+[logging]
+level = "warn"

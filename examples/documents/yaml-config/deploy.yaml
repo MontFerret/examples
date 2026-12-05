@@ -1,0 +1,58 @@
+# Deployment manifests for three services, one document each.
+kind: Deployment
+metadata:
+  name: catalog
+  labels: { team: commerce, tier: backend }
+spec:
+  replicas: 3
+  containers:
+    - name: app
+      image: registry.example.com/catalog:1.8.2
+      ports: [8080]
+      env:
+        - { name: DB_HOST, value: db.internal }
+        - { name: LOG_LEVEL, value: info }
+      resources:
+        limits: { cpu: "500m", memory: 256Mi }
+---
+kind: Deployment
+metadata:
+  name: checkout
+  labels: { team: commerce, tier: backend }
+spec:
+  replicas: 1
+  containers:
+    - name: app
+      image: registry.example.com/checkout:latest
+      ports: [8081, 9090]
+      env:
+        - { name: PAYMENT_URL, value: "https://pay.example.com" }
+    - name: metrics
+      image: registry.example.com/exporter:0.4.0
+      ports: [9100]
+      resources:
+        limits: { cpu: "100m", memory: 64Mi }
+---
+kind: Service
+metadata:
+  name: catalog
+spec:
+  selector: catalog
+  port: 8080
+---
+kind: Service
+metadata:
+  name: search
+spec:
+  selector: search
+  port: 7700
+---
+kind: Deployment
+metadata:
+  name: web
+  labels: { team: storefront }
+spec:
+  containers:
+    - name: nginx
+      image: nginx:1.27
+      ports: [80]

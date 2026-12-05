@@ -1,0 +1,50 @@
+// Validate sign-up records against declarative rules and collect every failure.
+let signups = encoding::json_parse(to_string(io::fs::read("signups.json")))
+let minAge = @minAge
+
+// Rules are plain data, so they can be loaded, filtered or reported like records.
+let rules = [
+  { field: "id", rule: "required" },
+  { field: "email", rule: "required" },
+  { field: "email", rule: "email" },
+  { field: "age", rule: "integer" },
+  { field: "age", rule: "minimum", limit: minAge },
+  { field: "country", rule: "oneOf", allowed: ["GB", "US", "DE", "FR"] },
+  { field: "plan", rule: "oneOf", allowed: ["free", "pro", "team"] },
+  { field: "tags", rule: "list" }
+]
+
+// Each rule only judges values it applies to: a missing email fails "required", not "email".
+// [.] matches a literal dot without a backslash (ferret#1159).
+func passes(rule, value) => match rule {
+  { rule: "required" } => value != none,
+  { rule: "email" } => value == none or value =~ "^[^@ ]+@[^@ ]+[.][a-z]{2,}$",
+  { rule: "integer" } => value == none or is_int(value),
+  { rule: "minimum", limit: limit } => not is_int(value) or value >= limit,
+  { rule: "oneOf", allowed: allowed } => value in allowed,
+  { rule: "list" } => value == none or is_array(value),
+  _ => false,
+}
+
+let results = (
+  for signup, index in signups
+    let failures = (
+      for rule in rules
+        filter not passes(rule, signup[rule.field])
+        return { field: rule.field, rule: rule.rule, value: signup[rule.field] }
+    )
+    return { record: signup.id ?? fmt("#{}", index + 1), failures: failures }
+)
+
+return {
+  checked: collections::count(signups),
+  valid: results[* filter collections::count(.failures) == 0 return .record],
+  invalid: results[* filter collections::count(.failures) > 0],
+  // Count how often each rule fails to find systematic data problems.
+  failuresByRule: (
+    for failure in arrays::flatten(results[*].failures)
+      collect rule = concat(failure.field, ".", failure.rule) with count into failed
+      sort failed desc, rule
+      return { rule: rule, failed: failed }
+  )
+}

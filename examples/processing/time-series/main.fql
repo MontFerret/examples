@@ -1,0 +1,58 @@
+// Turn irregular sensor readings into hourly buckets, gaps and a moving average.
+let maxGapMinutes = @maxGapMinutes
+let raw = encoding::json_parse(to_string(io::fs::read("readings.json")))
+
+// Unix seconds convert any offset to UTC, so readings from different zones line up.
+func toUtc(text) => to_datetime(to_int(datetime::parse(text)), "s")
+func round2(number) => math::round(number * 100) / 100
+
+let parsed = (
+  for reading in raw
+    return { at: toUtc(reading.at), celsius: to_float(reading.celsius)? }
+)
+
+// Keep one valid reading per instant, in time order.
+let series = (
+  // parsed[*] groups a copy. Core alpha.64 overwrites a let that a grouped collect iterates (ferret#1155).
+  for reading in parsed[*]
+    filter reading.celsius != none
+    collect at = reading.at into same = reading
+    sort at
+    return { at: at, celsius: same[0].celsius }
+)
+
+let first = series[0].at
+let hours = math::floor(datetime::diff(first, arrays::last(series).at, "hours"))
+
+return {
+  readings: collections::count(raw),
+  invalid: collections::count(parsed[* filter .celsius == none]),
+  duplicates: collections::count(parsed[* filter .celsius != none]) - collections::count(series),
+  // Every hour between the first and last reading appears, including empty ones.
+  hourly: (
+    for offset in 0..hours
+      let start = datetime::add(datetime::subtract(first, datetime::minute(first), "minutes"), offset, "hour")
+      let values = series[* filter datetime::same(.at, start, "hour") return .celsius]
+      let empty = collections::count(values) == 0
+      return {
+        hour: datetime::format(start, "15:04"),
+        count: collections::count(values),
+        min: empty ? none : math::min(values),
+        max: empty ? none : math::max(values),
+        mean: empty ? none : round2(math::mean(values))
+      }
+  ),
+  gaps: (
+    for reading, index in series
+      filter index > 0
+      let minutes = datetime::diff(series[index - 1].at, reading.at, "minutes")
+      filter minutes > maxGapMinutes
+      return { from: datetime::format(series[index - 1].at, "15:04"), to: datetime::format(reading.at, "15:04"), minutes: minutes }
+  ),
+  // Each point averages a reading with the two before it.
+  movingAverage: (
+    for reading, index in series
+      filter index >= 2
+      return { at: datetime::format(reading.at, "15:04"), celsius: round2(math::mean(arrays::slice(series, index - 2, 3)[*].celsius)) }
+  )
+}

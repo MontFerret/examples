@@ -1,0 +1,61 @@
+// Turn an XML catalog into JSON records and describe the document's structure.
+let document = xml::decode(io::fs::read("catalog.xml"))
+let catalog = xml::root(document)
+
+// Element children only. Whitespace between elements is kept as text nodes.
+func elements(node) => xml::children(node)[* filter .type == "element"]
+func child(node, name) => arrays::first(elements(node)[* filter .name == name])
+
+func childText(node, name) {
+  let found = child(node, name)
+  return found == none ? none : trim(xml::text(found))
+}
+
+// A recursive walk lists every element with its depth below the root.
+func walk(node, depth) => [
+  { name: node.name, depth: depth },
+  ...arrays::flatten((for item in elements(node) return walk(item, depth + 1)), 1)
+]
+
+let books = (
+  for book in elements(catalog)
+    filter book.name == "book"
+    let price = child(book, "price")
+    return {
+      id: xml::attr(book, "id"),
+      language: xml::attr(book, "lang"),
+      title: childText(book, "title"),
+      // A missing role attribute means a primary author.
+      authors: elements(child(book, "authors"))[* filter (xml::attr(., "role") ?? "primary") == "primary" return trim(xml::text(.))],
+      editors: elements(child(book, "authors"))[* filter xml::attr(., "role") == "editor" return trim(xml::text(.))],
+      published: to_int(childText(book, "published"))?,
+      price: { amount: to_float(trim(xml::text(price)))?, currency: xml::attr(price, "currency") },
+      tags: child(book, "tags") == none ? [] : elements(child(book, "tags"))[* return xml::text(.)],
+      // CDATA arrives as plain text, so markup characters survive unchanged.
+      summary: childText(book, "summary")
+    }
+)
+
+let nodes = walk(catalog, 0)
+
+return {
+  publisher: xml::attr(catalog, "publisher"),
+  books: books,
+  structure: {
+    elements: collections::count(nodes),
+    maxDepth: math::max(nodes[*].depth),
+    counts: (
+      for node in nodes
+        collect name = node.name with count into total
+        sort total desc, name
+        return { element: name, count: total }
+    )
+  },
+  // Elements can be built back into XML.
+  index: xml::encode({
+    type: "element",
+    name: "index",
+    attrs: { count: to_string(collections::count(books)) },
+    children: books[* return { type: "element", name: "entry", attrs: { id: .id }, children: [{ type: "text", value: .title }] }]
+  })
+}

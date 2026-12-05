@@ -1,0 +1,29 @@
+// Merge configuration layers from YAML, TOML, JSON and parameters, and record
+// which layer supplied each final value.
+// Run with --param env=production --param 'overrides={"service":{"timeout":"10s"}}'.
+let layers = [
+  { source: "defaults.yaml", values: yaml::decode(io::fs::read("defaults.yaml")) },
+  { source: concat("env/", @env, ".toml"), values: toml::decode(io::fs::read(concat("env/", @env, ".toml"))) },
+  { source: "overrides.json", values: encoding::json_parse(to_string(io::fs::read("overrides.json"))) },
+  { source: "--param overrides", values: @overrides }
+]
+
+// Later layers win. Nested objects merge, while lists and scalars are replaced.
+let config = object::merge_deep(layers[*].values)
+
+// Dotted paths for every leaf value. Lists are leaves.
+func leaves(value, prefix) => arrays::flatten((
+  for [key, field] in object::entries(value)
+    let path = prefix == "" ? key : concat(prefix, ".", key)
+    return is_object(field) ? leaves(field, path) : [path]
+), 1)
+
+return {
+  config: config,
+  // The last layer that defines a path is where its final value came from.
+  origins: object::from_entries((
+    for path in arrays::sorted(leaves(config, ""))
+      let source = arrays::last(layers[* filter arrays::contains(leaves(.values, ""), path) return .source])
+      return [path, source]
+  ))
+}

@@ -1,0 +1,9 @@
+id,source,name,email,phone,company,updated
+c1,crm,Ada Lovelace,ada@example.com,+44 20 7946 0018,Analytical Engines,2024-03-01
+c2,newsletter,ada lovelace,ADA@EXAMPLE.COM,,,2024-05-10
+c3,events,A. Lovelace,,(020) 7946-0018,,2024-01-15
+c4,crm,Brian Kernighan,brian@example.com,555-0100,Bell Labs,2024-02-02
+c5,events,Brian W. Kernighan, brian@example.com ,,Bell Labs,2024-06-01
+c6,crm,Chen Wei,chen@example.com,555-0199,,2024-04-04
+c7,newsletter,Grace Hopper,grace@example.com,,,2024-02-20
+c8,events,Grace Hopper,,,Navy,2024-03-30

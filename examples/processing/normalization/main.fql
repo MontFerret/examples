@@ -1,0 +1,58 @@
+// Clean a messy customer export into typed records and report what could not be parsed.
+let rows = csv::decode(to_string(io::fs::read("customers.csv")))
+
+let dateLayouts = ["2006-01-02", "01/02/2006", "2006/01/02"]
+let countries = { uk: "GB", gb: "GB", us: "US", usa: "US", canada: "CA", ca: "CA" }
+
+// Empty strings and placeholders such as "N/A" mean "no value".
+func blank(text) => trim(text) in ["", "N/A", "n/a", "-"]
+
+func titleCase(text) => join((
+  for word in split(trim(text), " ")
+    filter word != ""
+    return upper(left(word, 1)) + lower(substring(word, 1))
+), " ")
+
+// Try each known layout and keep the first that parses.
+func parseDate(text) => arrays::first((
+  for layout in dateLayouts
+    let parsed = datetime::parse(trim(text), layout)?
+    filter parsed != none
+    return datetime::format(parsed, "2006-01-02")
+))
+
+// Thousands separators are removed before conversion. Invalid numbers become none.
+func parseAmount(text) => to_float(replace(trim(text), ",", ""))?
+
+let customers = (
+  for row in rows
+    return {
+      id: to_int(row.id),
+      name: blank(row.name) ? none : titleCase(row.name),
+      email: blank(row.email) ? none : lower(trim(row.email)),
+      signup: blank(row.signup) ? none : parseDate(row.signup),
+      spend: blank(row.spend) ? none : parseAmount(row.spend),
+      country: countries[lower(trim(row.country))]
+    }
+)
+
+// Report each field that is missing or could not be converted, with its raw value.
+let issues = (
+  for customer, index in customers
+    let raw = rows[index]
+    for field in ["name", "email", "signup", "spend", "country"]
+      filter customer[field] == none
+      return {
+        id: customer.id,
+        field: field,
+        problem: blank(raw[field]) ? "missing" : "invalid",
+        value: raw[field]
+      }
+)
+
+return {
+  customers: customers,
+  issues: issues,
+  completeRecords: collections::count(customers) - collections::count((for issue in issues return distinct issue.id)),
+  totalSpend: math::sum(customers[* filter .spend != none return .spend])
+}

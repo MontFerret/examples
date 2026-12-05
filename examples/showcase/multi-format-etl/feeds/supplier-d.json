@@ -1,0 +1,8 @@
+{
+  "supplier": "Tailspin",
+  "items": [
+    { "id": "kb_01", "title": "Keyboard", "pricing": { "amount": "44.10", "currency": "USD" }, "available": "5" },
+    { "id": "ms_02", "title": "Mouse", "pricing": { "amount": 17.99, "currency": "USD" }, "available": 30 },
+    { "id": "CB_04", "title": "USB cable", "pricing": { "amount": 450, "currency": "JPY" }, "available": 50 }
+  ]
+}

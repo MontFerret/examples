@@ -1,0 +1,105 @@
+// Combine supplier feeds in four formats into one product offer table.
+// Each feed is mapped to a common schema, normalized, deduplicated and
+// reconciled with a TOML catalog.
+let catalog = toml::decode(io::fs::read("catalog.toml"))
+let products = object::from_entries(catalog.product[* return [.sku, .]])
+
+// Step 1: extract. Each source keeps its own field names until it is mapped below.
+
+// CSV: prices are already in USD.
+let csvRows = csv::decode(to_string(io::fs::read("feeds/supplier-a.csv")))
+let fromCsv = (
+  for row, index in csvRows
+    return { source: "supplier-a", format: "csv", record: index + 1, sku: row.sku, price: row.price_usd, currency: "USD", stock: row.qty }
+)
+
+// XLSX: the module reads typed cells. A range larger than the data is fine.
+let workbook = document::xlsx::open("feeds/supplier-b.xlsx")
+let fromXlsx = (
+  for row, index in (query "A1:D50" in document::xlsx::sheet(workbook, "Stock") with { headers: true, trimEmptyRows: true })
+    return { source: "supplier-b", format: "xlsx", record: index + 1, sku: row["Item Code"], price: row["Price (EUR)"], currency: "EUR", stock: row["On Hand"] }
+)
+
+// XML: values live in attributes and child elements.
+let inventory = xml::root(xml::decode(io::fs::read("feeds/supplier-c.xml")))
+func childText(node, name) => xml::text(arrays::first(xml::children(node)[* filter .name == name]))
+let fromXml = (
+  for item, index in xml::children(inventory)[* filter .type == "element"]
+    let price = arrays::first(xml::children(item)[* filter .name == "price"])
+    return { source: "supplier-c", format: "xml", record: index + 1, sku: xml::attr(item, "code"), price: xml::text(price), currency: xml::attr(price, "currency"), stock: childText(item, "stock") }
+)
+
+// JSON: nested pricing objects and string-typed numbers.
+let fromJson = (
+  for item, index in encoding::json_parse(to_string(io::fs::read("feeds/supplier-d.json"))).items
+    return { source: "supplier-d", format: "json", record: index + 1, sku: item.id, price: item.pricing.amount, currency: item.pricing.currency, stock: item.available }
+)
+
+let raw = [...fromCsv, ...fromXlsx, ...fromXml, ...fromJson]
+
+// Step 2: normalize. SKUs use upper case and dashes. Numbers may arrive as strings.
+func normalizeSku(value) => value == none ? none : regex_replace(upper(trim(to_string(value))), "[ _]", "-")
+func toNumber(value) => is_int(value) or is_float(value) ? value : to_float(trim(to_string(value)))?
+// document::xlsx rc.12 reads an untyped numeric 0 or 1 cell as a Boolean (contrib#160).
+func toStock(value) => is_bool(value) ? (value ? 1 : 0) : to_int(toNumber(value))?
+
+let offers = (
+  for offer, position in raw
+    let sku = normalizeSku(offer.sku)
+    let price = toNumber(offer.price)
+    let stock = toStock(offer.stock)
+    let rate = catalog.fx[offer.currency]
+    // A later identical record from the same source is a repeated delivery.
+    let repeated = collections::count(arrays::slice(raw, 0, position)[* filter .source == offer.source and normalizeSku(.sku) == sku]) > 0
+    let reason = match {
+      when sku == none => "empty row",
+      when repeated => "duplicate",
+      when price == none => "invalid price",
+      when stock == none => "invalid quantity",
+      when rate == none => "unsupported currency",
+      _ => none,
+    }
+    return {
+      source: offer.source, format: offer.format, record: offer.record, sku: sku, reason: reason,
+      // Prices are converted once, to integer cents in USD.
+      cents: reason == none ? math::round(price * rate * 100) : none,
+      stock: stock
+    }
+)
+
+let accepted = offers[* filter .reason == none]
+
+// Step 3: reconcile accepted offers with the catalog and pick the best one per product.
+let unified = (
+  for product in catalog.product
+    let candidates = accepted[* filter .sku == product.sku]
+    filter collections::count(candidates) > 0
+    let best = arrays::first((for offer in candidates filter offer.stock > 0 sort offer.cents, offer.source return offer))
+    return {
+      sku: product.sku,
+      name: product.name,
+      category: product.category,
+      offers: collections::count(candidates),
+      totalStock: math::sum(candidates[*].stock),
+      best: best == none ? none : { source: best.source, price: best.cents / 100, stock: best.stock },
+      priceRange: [math::min(candidates[*].cents) / 100, math::max(candidates[*].cents) / 100]
+    }
+)
+
+return {
+  products: unified,
+  notInCatalog: arrays::sorted(arrays::unique(accepted[* filter products[.sku] == none return .sku])),
+  noOffers: arrays::difference(catalog.product[*].sku, accepted[*].sku),
+  rejected: offers[* filter .reason != none return { source: .source, record: .record, sku: .sku, reason: .reason }],
+  sources: (
+    for offer in offers
+      collect source = offer.source, format = offer.format into rows = offer
+      sort source
+      return {
+        source: source,
+        format: format,
+        records: collections::count(rows),
+        accepted: collections::count(rows[* filter .reason == none])
+      }
+  )
+}

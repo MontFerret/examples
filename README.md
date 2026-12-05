@@ -36,6 +36,16 @@ example teaches, its parameters, and its expected output.
    decodes CSV.
 5. Embedding: [host-function.fql](examples/advanced/host-function.fql) calls the
    host function `demo::greet`.
+6. [Data processing](examples/processing/README.md): normalization,
+   validation, reconciliation, deduplication, ETL, logs, transactions,
+   time series, statistics, dependencies, anonymization, and change detection.
+7. [Files and configuration](examples/files/README.md): inventory,
+   classification, duplicate files, configuration merging and validation, and
+   a project analyzer.
+8. [Documents](examples/documents/README.md): CSV, JSON, YAML, TOML, XML,
+   Excel, PDF, and archives.
+9. [Showcase](examples/showcase/README.md): a multi-format ETL pipeline and an
+   application log analyzer.
 
 Pass any source file to `run` using a relative or absolute path. Relative FQL
 file reads resolve from the script's directory, so you can keep assets beside

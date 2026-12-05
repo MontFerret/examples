@@ -4,9 +4,32 @@
 
 [internal/runtime/engine.go](../internal/runtime/engine.go) is the composition
 point. It calls `ferret.New`, inherits the full Native standard library, and
-registers the published CSV and YAML Contrib modules through `WithModules`.
-Both module constructors return Native modules that register their own
-namespaces during engine bootstrap.
+registers published Contrib modules through a single `WithModules` call:
+
+| Module | Version | Namespace |
+|---|---|---|
+| `contrib/modules/csv` | `v1.0.0-rc.20` | `csv::` |
+| `contrib/modules/yaml` | `v1.0.0-rc.18` | `yaml::` |
+| `contrib/modules/toml` | `v1.0.0-rc.18` | `toml::` |
+| `contrib/modules/xml` | `v1.0.0-rc.18` | `xml::` |
+| `contrib/modules/archive` | `v1.0.0-rc.7` | `archive::` |
+| `contrib/modules/document/xlsx` | `v1.0.0-rc.12` | `document::xlsx::` |
+| `contrib/modules/document/pdf` | `v1.0.0-rc.12` | `document::pdf::` |
+
+Each constructor returns a Native module that registers its own namespaces
+during engine bootstrap. The archive, XLSX and PDF modules open files by path
+through the session's Ferret filesystem. They therefore read only below the
+session root, and the read-only policy applies to them as well. The archive
+module's 64 MiB entry and buffer limits and the PDF module's 64 MiB buffer
+limit are the module defaults, and FQL options cannot raise them. The XLSX
+module brings in excelize, which requires newer `golang.org/x/net`,
+`golang.org/x/text` and `golang.org/x/crypto` than the CSV and YAML modules.
+
+The standard library's `io::fs` can read and write files but cannot list
+directories or read file metadata
+([MontFerret/ferret#1162](https://github.com/MontFerret/ferret/issues/1162)).
+The application does not add a host function for this. The filesystem
+examples read a manifest of paths instead.
 
 `WithFunctionsRegistrar` adds `demo::greet` to the same library. The function
 receives the invocation context and a Ferret value. It checks cancellation,

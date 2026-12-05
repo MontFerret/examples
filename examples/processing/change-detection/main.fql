@@ -1,0 +1,43 @@
+// Compare two catalog snapshots and report added, removed and modified records.
+// Pass the snapshot files with --param before=snapshot-v1.json --param after=snapshot-v2.json.
+func load(file) => object::from_entries((
+  for item in encoding::json_parse(to_string(io::fs::read(file)))
+    return [item.sku, item]
+))
+
+let before = load(@before)
+let after = load(@after)
+let beforeKeys = object::keys(before)
+let afterKeys = object::keys(after)
+
+// Nested objects become dotted paths, so a change deep inside specs is reported precisely.
+// Arrays are compared as whole values.
+func flatten(record, prefix) => arrays::flatten((
+  for [key, field] in object::entries(record)
+    return is_object(field) ? flatten(field, concat(prefix, key, ".")) : [[concat(prefix, key), field]]
+), 1)
+
+func diff(old, new) {
+  let left = object::from_entries(flatten(old, ""))
+  let right = object::from_entries(flatten(new, ""))
+  return (
+    for field in arrays::sorted(arrays::union(object::keys(left), object::keys(right)))
+      // == compares numbers by value (49 equals 49.0) and arrays element by element.
+      filter left[field] != right[field]
+      return { field: field, before: left[field], after: right[field] }
+  )
+}
+
+let modified = (
+  for sku in arrays::sorted(arrays::intersection(beforeKeys, afterKeys))
+    let changes = diff(before[sku], after[sku])
+    filter collections::count(changes) > 0
+    return { sku: sku, changes: changes }
+)
+
+return {
+  added: arrays::sorted(arrays::difference(afterKeys, beforeKeys)),
+  removed: arrays::sorted(arrays::difference(beforeKeys, afterKeys)),
+  modified: modified,
+  unchanged: collections::count(arrays::intersection(beforeKeys, afterKeys)) - collections::count(modified)
+}

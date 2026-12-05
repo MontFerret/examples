@@ -1,0 +1,6 @@
+2024-05-06 10:02:11 INFO  [worker] job=export-41 status=done duration=812ms
+2024-05-06 10:30:00 ERROR [worker] job=export-42 status=failed duration=30012ms msg="timeout after 30s"
+2024-05-06 11:05:09 WARN  [scheduler] job=cleanup status=skipped duration=3ms msg="lock held by another node"
+2024-05-07 08:15:00 ERROR [worker] job=import-7 status=failed duration=950ms msg="database timeout after 900ms"
+2024-05-07 09:00:00 INFO  [worker] job=export-43 status=done duration=640ms
+2024-05-07 09:30:00 FATAL [scheduler] job=rebalance status=crashed duration=5ms msg="out of memory"

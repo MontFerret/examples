@@ -1,0 +1,48 @@
+// Restructure a deeply nested API response into flat rows, a lookup table and a
+// warehouse view.
+let response = encoding::json_parse(to_string(io::fs::read("store.json")))
+let store = response.data.store
+
+// Four nested loops flatten store -> department -> category -> product into one row per product.
+let products = (
+  for department in store.departments
+    for category in department.categories
+      for product in category.products
+        // A product without an inventory section or attributes list still produces a row.
+        let warehouses = product.inventory?.warehouses ?? []
+        return {
+          sku: product.sku,
+          name: product.name,
+          path: concat(department.name, " / ", category.name),
+          price: product.price.amount / 100,
+          stock: math::sum(warehouses[*].qty),
+          // A list of key/value pairs becomes an object.
+          attributes: object::from_entries((product.attributes ?? [])[* return [.key, .value]])
+        }
+)
+
+// One row per product and warehouse. Grouping happens in a separate step: on Core
+// alpha.64 a collect in a nested loop over a "?? []" source panics (ferret#1161).
+let stock = (
+  for department in store.departments
+    for category in department.categories
+      for product in category.products
+        for slot in product.inventory?.warehouses ?? []
+          return { code: slot.code, sku: product.sku, qty: slot.qty }
+)
+
+return {
+  source: { request: response.meta.requestId, store: store.name },
+  products: products,
+  // Re-key rows by SKU for direct lookups.
+  bySku: object::from_entries(products[* return [.sku, { name: .name, price: .price }]]),
+  // Turn product -> warehouse nesting inside out: warehouse -> products.
+  warehouses: (
+    for row in stock
+      collect code = row.code into items = row
+      sort code
+      return { code: code, units: math::sum(items[*].qty), skus: items[* filter .qty > 0 return .sku] }
+  ),
+  outOfStock: products[* filter .stock == 0 return .sku],
+  emptyCategories: arrays::flatten(store.departments[*].categories)[* filter collections::count(.products) == 0 return .name]
+}

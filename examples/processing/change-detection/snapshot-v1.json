@@ -1,0 +1,6 @@
+[
+  { "sku": "KB-01", "name": "Keyboard", "price": 49, "stock": 120, "tags": ["input"] },
+  { "sku": "MS-02", "name": "Mouse", "price": 25, "stock": 300, "tags": ["input"] },
+  { "sku": "MN-03", "name": "Monitor", "price": 199.99, "stock": 15, "tags": ["display"], "specs": { "size": 27, "panel": "IPS" } },
+  { "sku": "CB-04", "name": "USB Cable", "price": 5, "stock": 0, "tags": [] }
+]

@@ -1,0 +1,12 @@
+{"ts":"2024-05-06T09:58:00Z","level":"info","service":"api","route":"/orders","status":200,"ms":120}
+{"ts":"2024-05-06T10:01:12Z","level":"error","service":"api","route":"/orders","status":500,"ms":1300,"error":"database timeout after 1000ms"}
+{"ts":"2024-05-06T10:05:40Z","level":"warn","service":"auth","route":"/login","status":429,"ms":15,"error":"rate limit exceeded for 10.0.0.7"}
+{"ts":"2024-05-06T10:20:03Z","level":"info","service":"api","route":"/products","status":200,"ms":80}
+{"ts":"2024-05-06T11:02:00Z","level":"error","service":"api","route":"/orders","status":500,"ms":1250,"error":"database timeout after 1000ms"}
+{"ts":"2024-05-06T11:15:30Z","level":"error","service":"auth","route":"/login","status":401,"ms":30,"error":"invalid token signature"}
+{"ts":"2024-05-06T11:40:00Z","level":"info","service":"auth","route":"/login","status":200,"ms":45}
+{"ts":"2024-05-06T11:41:00Z","level":"info","servi
+{"ts":"2024-05-07T08:00:00Z","level":"info","service":"api","route":"/orders","status":200,"ms":140}
+{"ts":"2024-05-07T08:30:00Z","level":"error","service":"api","route":"/payments","status":502,"ms":3000,"error":"upstream connect error: payments-gw"}
+{"ts":"2024-05-07T09:10:00Z","level":"info","service":"api","route":"/products","status":200,"ms":60}
+{"ts":"2024-05-07T09:45:00Z","level":"error","service":"api","route":"/orders","status":500,"ms":1100,"error":"database timeout after 1000ms"}

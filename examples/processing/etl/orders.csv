@@ -1,0 +1,10 @@
+order_id,date,sku,qty,unit_price,currency,customer
+O-1,2024-05-02,KB-01,2,49.00,USD,acme
+O-2,2024-05-02,MS-02,1,25,EUR,globex
+O-3,2024-05-03,XX-99,1,10,USD,acme
+O-4,2024-05-03,KB-01,0,49,USD,initech
+O-5,2024-05-04,MN-03,1,199.99,GBP,globex
+O-6,2024-05-04,ms-02,3,22.5,usd,acme
+O-7,not-a-date,KB-01,1,49,USD,hooli
+O-8,2024-05-05,MN-03,2,180,CHF,acme
+O-2,2024-05-02,MS-02,1,25,EUR,globex

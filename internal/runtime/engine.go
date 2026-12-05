@@ -8,7 +8,12 @@ import (
 	"path/filepath"
 	"runtime/debug"
 
+	archivemodule "github.com/MontFerret/contrib/modules/archive"
 	csvmodule "github.com/MontFerret/contrib/modules/csv"
+	pdfmodule "github.com/MontFerret/contrib/modules/document/pdf"
+	xlsxmodule "github.com/MontFerret/contrib/modules/document/xlsx"
+	tomlmodule "github.com/MontFerret/contrib/modules/toml"
+	xmlmodule "github.com/MontFerret/contrib/modules/xml"
 	yamlmodule "github.com/MontFerret/contrib/modules/yaml"
 	"github.com/MontFerret/ferret/v2"
 	value "github.com/MontFerret/ferret/v2/pkg/runtime"
@@ -24,7 +29,18 @@ func New(root string, log io.Writer, options ...ferret.Option) (*ferret.Engine, 
 		ferret.WithFSRoot(filesystemRoot(root)),
 		ferret.WithFSReadOnly(),
 		ferret.WithLog(log),
-		ferret.WithModules(csvmodule.New(), yamlmodule.New()),
+		// Document modules decode bytes from io::fs::read. The archive, xlsx
+		// and pdf modules open paths through the same rooted, read-only
+		// filesystem, so they need no extra host access.
+		ferret.WithModules(
+			csvmodule.New(),
+			yamlmodule.New(),
+			tomlmodule.New(),
+			xmlmodule.New(),
+			archivemodule.New(),
+			xlsxmodule.New(),
+			pdfmodule.New(),
+		),
 		ferret.WithFunctionsRegistrar(func(ns value.Namespace) {
 			ns.Namespace("demo").Function().A1().Add("greet", greet)
 		}),

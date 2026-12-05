@@ -1,0 +1,45 @@
+// Validate a configuration file against a schema of required keys, types,
+// ranges and allowed values. Choose the file with --param file=valid.yaml.
+let schema = [
+  { path: "service.name", required: true, type: "String", pattern: "^[a-z][a-z0-9-]*$" },
+  { path: "service.port", required: true, type: "Int", min: 1, max: 65535 },
+  { path: "service.replicas", type: "Int", min: 1, max: 20 },
+  { path: "database.url", required: true, type: "String", pattern: "^postgres://" },
+  { path: "logging.level", type: "String", oneOf: ["debug", "info", "warn", "error"] },
+  { path: "features", type: "Array", items: "String" }
+]
+
+// Follow a dotted path. Anything that is not an object along the way ends the walk.
+func lookup(value, keys) => collections::count(keys) == 0 ? value : (
+  is_object(value) ? lookup(value[keys[0]], arrays::slice(keys, 1)) : none
+)
+
+// Each rule reports at most one problem: the first check that fails.
+func check(rule, value) => match {
+  when value == none => rule.required ? "required" : none,
+  when typename(value) != rule.type => "type",
+  when rule.min != none and value < rule.min => "minimum",
+  when rule.max != none and value > rule.max => "maximum",
+  when rule.pattern != none and not regex_test(value, rule.pattern) => "pattern",
+  when rule.oneOf != none and value not in rule.oneOf => "oneOf",
+  _ => none,
+}
+
+// A missing file is an error. A file that is not valid YAML is reported and not checked further.
+let content = io::fs::read(@file)
+let config = yaml::decode(content) on error return none
+
+let errors = config == none ? [{ path: "", rule: "parse", actual: none }] : arrays::flatten((
+  for rule in schema
+    let value = lookup(config, split(rule.path, "."))
+    let problem = check(rule, value)
+    // List items are checked one by one, so the report can name the bad index.
+    let items = problem == none and rule.items != none ? (
+      for item, index in value
+        filter typename(item) != rule.items
+        return { path: fmt("{}[{}]", rule.path, index), rule: "type", actual: item }
+    ) : []
+    return problem == none ? items : [{ path: rule.path, rule: problem, actual: value }]
+), 1)
+
+return { file: @file, valid: collections::count(errors) == 0, errors: errors }

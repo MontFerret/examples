@@ -1,0 +1,35 @@
+# Master catalog and conversion rates into USD.
+[fx]
+USD = 1
+EUR = 1.08
+GBP = 1.25
+
+[[product]]
+sku = "KB-01"
+name = "Keyboard"
+category = "Peripherals"
+
+[[product]]
+sku = "MS-02"
+name = "Mouse"
+category = "Peripherals"
+
+[[product]]
+sku = "MN-03"
+name = "Monitor"
+category = "Displays"
+
+[[product]]
+sku = "HD-05"
+name = "Headset"
+category = "Audio"
+
+[[product]]
+sku = "CB-04"
+name = "USB cable"
+category = "Accessories"
+
+[[product]]
+sku = "SP-07"
+name = "Speaker"
+category = "Audio"

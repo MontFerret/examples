@@ -1,0 +1,62 @@
+// Reconcile an internal ledger with a bank statement.
+// Bank amounts are integer cents. Ledger amounts are decimal strings.
+let toleranceHours = @toleranceHours
+
+let ledger = (
+  for row in csv::decode(to_string(io::fs::read("ledger.csv")))
+    return {
+      reference: upper(trim(row.ref)),
+      bookedAt: datetime::parse(row.date, "2006-01-02"),
+      // Compare money as integer cents to avoid floating-point drift.
+      cents: math::round(to_float(row.amount) * 100)
+    }
+)
+
+// Group bank entries by normalized reference so duplicates become visible.
+let bank = (
+  for entry in encoding::json_parse(to_string(io::fs::read("bank.json")))
+    collect reference = upper(trim(entry.reference)) into entries = entry
+    return {
+      reference: reference,
+      bookedAt: datetime::parse(entries[0].bookedAt),
+      cents: entries[0].amountCents,
+      count: collections::count(entries)
+    }
+)
+
+let bankByRef = object::from_entries(bank[* return [.reference, .]])
+let ledgerRefs = ledger[*].reference
+
+// Compare every ledger row with its bank entry and describe each difference.
+let comparisons = (
+  for item in ledger
+    let entry = bankByRef[item.reference]
+    filter entry != none
+    let hoursApart = math::abs(datetime::diff(item.bookedAt, entry.bookedAt, "hours"))
+    let issues = [
+      item.cents != entry.cents ? { issue: "amount", ledger: item.cents / 100, bank: entry.cents / 100 } : none,
+      hoursApart > toleranceHours ? { issue: "date", hoursApart: hoursApart } : none,
+      entry.count > 1 ? { issue: "duplicate", count: entry.count } : none
+    ]
+    return { reference: item.reference, issues: issues[* filter . != none] }
+)
+
+let ledgerCents = math::sum(ledger[*].cents)
+let bankCents = math::sum((for entry in encoding::json_parse(to_string(io::fs::read("bank.json"))) return entry.amountCents))
+
+return {
+  matched: comparisons[* filter collections::count(.issues) == 0 return .reference],
+  // A duplicated payment still matches its invoice, so it is reported but not as a mismatch.
+  discrepancies: (
+    for comparison in comparisons
+      for issue in comparison.issues
+        return { reference: comparison.reference, ...issue }
+  ),
+  missingInBank: arrays::difference(ledgerRefs, bank[*].reference),
+  missingInLedger: arrays::difference(bank[*].reference, ledgerRefs),
+  totals: {
+    ledger: ledgerCents / 100,
+    bank: bankCents / 100,
+    difference: (ledgerCents - bankCents) / 100
+  }
+}

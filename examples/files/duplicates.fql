@@ -1,0 +1,30 @@
+// Find files with identical content by hashing what each file contains.
+let manifest = encoding::json_parse(to_string(io::fs::read("workspace.json")))
+
+let files = (
+  for file, order in manifest.files
+    let content = io::fs::read(path::join(manifest.root, file))?
+    filter content != none
+    return { path: file, order: order, bytes: length(content), sha256: crypto::sha256(content) }
+)
+
+// Empty files all share one hash, but they are placeholders rather than copies.
+let candidates = files[* filter .bytes > 0]
+
+let groups = (
+  for file in candidates
+    collect sha256 = file.sha256 into copies = file
+    filter collections::count(copies) > 1
+    // Keep the copy listed first in the manifest and suggest removing the others.
+    let ordered = (for copy in copies sort copy.order return copy.path)
+    let wasted = copies[0].bytes * (collections::count(copies) - 1)
+    sort wasted desc
+    return { sha256: left(sha256, 12), bytes: copies[0].bytes, keep: ordered[0], remove: arrays::slice(ordered, 1), wastedBytes: wasted }
+)
+
+return {
+  scanned: collections::count(files),
+  groups: groups,
+  wastedBytes: math::sum(groups[*].wastedBytes),
+  emptyFiles: files[* filter .bytes == 0 return .path]
+}

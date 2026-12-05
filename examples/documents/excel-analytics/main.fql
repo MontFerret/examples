@@ -1,0 +1,60 @@
+// Compare a budget worksheet with actual spending from a second worksheet.
+let workbook = document::xlsx::open("budget.xlsx")
+
+// The xlsx module needs an explicit range. headers: true turns the first row into keys.
+let budget = query "A1:C20" in document::xlsx::sheet(workbook, "Budget") with { headers: true, trimEmptyRows: true }
+let actualsSheet = document::xlsx::sheet(workbook, "Actuals")
+let actuals = query "A1:E50" in actualsSheet with { headers: true, trimEmptyRows: true }
+
+// Formulas are not recalculated. G2 holds the total the spreadsheet application saved.
+let reportedTotal = document::xlsx::get(actualsSheet, "G2")
+
+func cents(amount) => math::round(amount * 100)
+func key(row) => concat(row.Department, "/", row.Category)
+
+// actuals[*] groups a copy. Core alpha.64 overwrites a let that a grouped collect iterates (ferret#1155).
+let spent = object::from_entries((
+  for row in actuals[*]
+    collect line = key(row) aggregate total = sum(cents(row.Amount))
+    return [line, total]
+))
+
+let lines = (
+  for row in budget
+    let actual = spent[key(row)] ?? 0
+    let planned = cents(row.Budget)
+    return {
+      department: row.Department,
+      category: row.Category,
+      budget: planned / 100,
+      actual: actual / 100,
+      remaining: (planned - actual) / 100,
+      usedPercent: math::round(actual * 100 / planned),
+      status: actual > planned ? "over" : "within"
+    }
+)
+
+let computedTotal = math::sum((for row in actuals return cents(row.Amount)))
+
+return {
+  sheets: document::xlsx::sheets(workbook),
+  lines: lines,
+  // Spending in categories that have no budget line.
+  unbudgeted: (
+    for row in actuals
+      filter not arrays::contains(budget[* return key(.)], key(row))
+      return { department: row.Department, category: row.Category, amount: row.Amount, note: row.Note }
+  ),
+  // Date cells are read as DateTime values, so months can be formatted directly.
+  byMonth: (
+    for row in actuals[*]
+      collect month = datetime::format(row.Date, "2006-01") aggregate total = sum(cents(row.Amount))
+      sort month
+      return { month: month, spent: total / 100 }
+  ),
+  totals: {
+    computed: computedTotal / 100,
+    reported: reportedTotal,
+    matches: computedTotal == cents(reportedTotal)
+  }
+}

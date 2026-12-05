@@ -1,0 +1,16 @@
+{
+  "root": "app",
+  "packages": {
+    "app": { "version": "1.0.0", "dependencies": ["http", "logger", "config"] },
+    "http": { "version": "2.1.0", "dependencies": ["logger", "tls"] },
+    "tls": { "version": "0.9.0", "dependencies": ["crypto"] },
+    "crypto": { "version": "3.0.1", "dependencies": [] },
+    "logger": { "version": "1.4.2", "dependencies": ["format"] },
+    "format": { "version": "1.0.0" },
+    "config": { "version": "0.3.0", "dependencies": ["yaml", "logger"] },
+    "yaml": { "version": "2.0.0", "dependencies": ["missing-lib"] },
+    "plugin-a": { "version": "0.1.0", "dependencies": ["plugin-b"] },
+    "plugin-b": { "version": "0.1.0", "dependencies": ["plugin-a"] },
+    "legacy": { "version": "0.0.9", "dependencies": ["format"] }
+  }
+}

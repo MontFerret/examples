@@ -1,0 +1,61 @@
+// Categorize bank transactions and build monthly spending reports.
+// Pass --param month=2024-04 for one month or --param month=all.
+
+// The first rule whose glob matches the description wins. Matching ignores case.
+let rules = [
+  { pattern: "*salary*", category: "Income" },
+  { pattern: "rent *", category: "Housing" },
+  { pattern: "*whole foods*", category: "Groceries" },
+  { pattern: "*trader joe*", category: "Groceries" },
+  { pattern: "*netflix*", category: "Subscriptions" },
+  { pattern: "*spotify*", category: "Subscriptions" },
+  { pattern: "*shell*", category: "Transport" },
+  { pattern: "*amazon*", category: "Shopping" }
+]
+
+func categorize(description) =>
+  arrays::first(rules[* filter like(description, .pattern, true) return .category]) ?? "Uncategorized"
+
+let transactions = (
+  for row in csv::decode(to_string(io::fs::read("transactions.csv")))
+    let date = datetime::parse(row.date, "2006-01-02")
+    return {
+      date: date,
+      month: datetime::format(date, "2006-01"),
+      description: row.description,
+      category: categorize(row.description),
+      // Integer cents keep sums exact. Refunds are positive and reduce spending.
+      cents: math::round(to_float(row.amount) * 100)
+    }
+)
+
+let selected = @month == "all" ? transactions : transactions[* filter .month == @month]
+
+let months = (
+  // selected[*] groups a copy. Core alpha.64 overwrites a let that a grouped collect iterates (ferret#1155).
+  for item in selected[*]
+    collect month = item.month into rows = item
+    let income = math::sum(rows[* filter .category == "Income" return .cents])
+    let expenses = rows[* filter .category != "Income"]
+    let categories = (
+      for expense in expenses[*]
+        collect category = expense.category aggregate cents = sum(expense.cents)
+        sort cents, category
+        return { category: category, spent: -cents / 100 }
+    )
+    let spent = -math::sum(expenses[*].cents)
+    sort month
+    return { month: month, income: income / 100, spent: spent / 100, net: (income - spent) / 100, categories: categories }
+)
+
+return {
+  months: months,
+  largestExpenses: (
+    for item in selected
+      filter item.cents < 0
+      sort item.cents
+      limit 3
+      return { date: datetime::format(item.date, "2006-01-02"), description: item.description, amount: -item.cents / 100 }
+  ),
+  uncategorized: selected[* filter .category == "Uncategorized" return .description]
+}
