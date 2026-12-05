@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Ferret Supply store</title></head>
+<body>
+  <h1>Store</h1>
+  <label>Category
+    <select id="category">
+      <option value="all">All</option>
+      <option value="peripherals">Peripherals</option>
+      <option value="displays">Displays</option>
+      <option value="audio">Audio</option>
+      <option value="accessories">Accessories</option>
+    </select>
+  </label>
+  <div id="results" data-state="loading" data-category="" data-page="0" data-pages="0"></div>
+  <button id="next" disabled>Next page</button>
+  <script>
+    // The catalog is rendered from an API after a short delay. Changing the
+    // category or the page replaces the cards and updates data-* attributes.
+    const results = document.getElementById("results");
+    const select = document.getElementById("category");
+    const next = document.getElementById("next");
+    let page = 1;
+
+    async function render() {
+      results.dataset.state = "loading";
+      next.disabled = true;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const response = await fetch("/api/store?category=" + select.value + "&page=" + page);
+      const data = await response.json();
+      results.innerHTML = "";
+      for (const item of data.items) {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.dataset.sku = item.sku;
+        card.innerHTML = "<h2 class='name'></h2><span class='price'></span><span class='availability'></span>";
+        card.querySelector(".name").textContent = item.name;
+        card.querySelector(".price").textContent = item.price;
+        card.querySelector(".availability").textContent = item.availability;
+        if (item.wasPrice) {
+          const was = document.createElement("s");
+          was.className = "was";
+          was.textContent = item.wasPrice;
+          card.appendChild(was);
+        }
+        results.appendChild(card);
+      }
+      results.dataset.category = select.value;
+      results.dataset.page = data.page;
+      results.dataset.pages = data.pages;
+      next.disabled = data.page >= data.pages;
+      results.dataset.state = "ready";
+    }
+
+    select.addEventListener("change", () => { page = 1; render(); });
+    next.addEventListener("click", () => { page += 1; render(); });
+    render();
+  </script>
+</body>
+</html>

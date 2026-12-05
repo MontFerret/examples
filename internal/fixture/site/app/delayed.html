@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Inventory</title></head>
+<body>
+  <h1>Inventory</h1>
+  <p id="status" data-state="loading">Loading…</p>
+  <div class="spinner">Please wait</div>
+  <table id="inventory"><tbody></tbody></table>
+  <script>
+    // Data arrives after a delay, as it would from a slow API.
+    setTimeout(async () => {
+      const response = await fetch("/api/products");
+      const products = await response.json();
+      const body = document.querySelector("#inventory tbody");
+      for (const product of products) {
+        const row = document.createElement("tr");
+        row.className = "item" + (product.stock === 0 ? " sold-out" : "");
+        row.innerHTML = "<td class='sku'></td><td class='stock'></td>";
+        row.querySelector(".sku").textContent = product.sku;
+        row.querySelector(".stock").textContent = product.stock;
+        body.appendChild(row);
+      }
+      document.querySelector(".spinner").remove();
+      const status = document.getElementById("status");
+      status.textContent = products.length + " products";
+      status.dataset.state = "ready";
+    }, 400);
+  </script>
+</body>
+</html>

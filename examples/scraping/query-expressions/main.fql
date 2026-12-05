@@ -1,0 +1,46 @@
+// Query a fetched HTML document with Ferret query expressions instead of
+// helper functions. HTML values need an explicit dialect: using css or xpath.
+let doc = web::html::open(@base + "/shop/")
+
+// Cardinality decides the shape of the answer.
+let cards = query "article.product" in doc using css
+let heading = query one "h1" in doc using css
+let cardCount = query count "article.product" in doc using css
+let hasSale = query exists ".badge" in doc using css
+let hasReviews = query exists ".reviews" in doc using css
+
+// CSSX pipelines transform a selection inside the query.
+let skus = query 'article.product >> :attr("data-sku") >> :distinct()' in doc using css
+let badges = query '.badge >> :text()' in doc using css
+let unpriced = query 'article.product >> :not(":has(.details)") >> :attr("data-sku")' in doc using css
+
+// The shortcut doc[~ dialect "selector"] returns a list; ~? returns the first match or none.
+let title = doc[~? css "title"]
+let firstBadge = doc[~? css ".badge"]
+let review = doc[~? css ".reviews"]
+
+// A query can start from any element. Inside an inline projection, . is the current card.
+let summaries = cards[* limit 3 return {
+  sku: .attributes["data-sku"],
+  name: query one 'h2.name >> :ownText() >> :normalize()' in . using css,
+  hasBadge: query exists ".badge" in . using css
+}]
+
+// XPath works through the same expression.
+let ratedSkus = query "//article[@data-rating >= 4.5]/@data-sku" in doc using xpath
+
+return {
+  heading: heading.innerText,
+  cardCount,
+  listed: collections::count(cards),
+  hasSale,
+  hasReviews,
+  skus,
+  badges,
+  unpriced,
+  title,
+  firstBadge,
+  review,
+  summaries,
+  ratedSkus
+}

@@ -1,0 +1,43 @@
+// Watch the requests a page makes. Subscribe to a network event first, then
+// trigger the click that causes the request, so the event cannot be missed.
+let page = web::html::open(@base + "/app/network.html", { driver: "cdp" })
+
+// response_received carries the status line and headers of the response.
+let response = waitfor event "network.response_received" in page
+  when contains(.url, "/api/report") && .type == "fetch"
+  trigger web::html::click(page, "#load")
+  timeout 10s
+  on timeout return none
+
+// request_finished can capture the body once the transfer completes. Its
+// status fields are sometimes empty for a page's first request
+// (MontFerret/contrib#168), so this example reads only the body from it.
+let finished = waitfor event "network.request_finished" in page
+  options { captureBody: true, bodyLimit: 4096 }
+  when contains(.url, "/api/status/404")
+  trigger web::html::click(page, "#broken")
+  timeout 10s
+  on timeout return none
+
+// Nothing requests /api/never, so this wait ends with the fallback.
+let silent = waitfor event "network.request_finished" in page
+  when contains(.url, "/api/never")
+  timeout 300ms
+  on timeout return "no request"
+
+return {
+  response: {
+    path: substring(response.url, length(@base)),
+    status: response.status,
+    type: response.type,
+    contentType: response.mimeType,
+    vary: response.headers.Vary
+  },
+  finished: {
+    path: substring(finished.url, length(@base)),
+    failed: finished.failed,
+    body: encoding::json_parse(to_string(finished.body)),
+    truncated: finished.bodyTruncated
+  },
+  silent
+}

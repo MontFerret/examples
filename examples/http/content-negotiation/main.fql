@@ -1,0 +1,32 @@
+// Ask one endpoint for different representations and decode each one.
+let api = net::rest::client({ baseUrl: @base })
+
+func report(accept, encoding) => query one "/api/report" in api with {
+  headers: { Accept: accept }
+} options { responseEncoding: encoding }
+
+let asJson = report("application/json", "json")
+let asText = report("text/plain", "text")
+let asCsv = csv::decode(report("text/csv", "text"))
+
+// An unsupported type returns 406. errorMode "response" keeps the status.
+let refused = query one "/api/report" in api with {
+  headers: { Accept: "application/xml" }
+} options { response: "full", responseEncoding: "json", errorMode: "response" }
+
+// Binary content stays binary. A PNG file starts with a fixed 8-byte signature,
+// which is "iVBORw0KGgo" in base64.
+let image = query one "/api/pixel.png" in api options { responseEncoding: "bytes", response: "full" }
+let encoded = encoding::base64_encode(image.body)
+
+return {
+  json: asJson,
+  text: split(trim(asText), "\n"),
+  csv: asCsv,
+  refused: { status: refused.status, error: refused.body.error },
+  image: {
+    contentType: image.headers["content-type"],
+    bytes: length(image.body),
+    isPng: starts_with(encoded, "iVBORw0KGgo")
+  }
+}

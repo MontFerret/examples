@@ -1,0 +1,44 @@
+// Recover from transient failures with bounded retries.
+// The fixture's /api/flaky/{key} fails with 503 the first `fail` times.
+let api = net::rest::client({ baseUrl: @base, encoding: "json" })
+
+// Native retry: at most 3 extra attempts with exponential backoff, then a fallback.
+let recovered = query one "/api/flaky/report" in api with { query: { fail: 2 } }
+  on error retry 3 delay 10ms backoff exponential or return none
+
+// The same budget is not enough for a resource that fails 5 times.
+let exhausted = query one "/api/flaky/export" in api with { query: { fail: 5 } }
+  on error retry 3 delay 10ms backoff exponential or return { gaveUp: true }
+
+// Retry by status: only 503 is worth repeating. A 404 stops at once.
+let inspect = net::rest::client({ baseUrl: @base, encoding: "json", errorMode: "response", response: "full" })
+
+func fetchWithRetry(path, maxAttempts) {
+  var attempts = 0
+  var last = none
+  let log = (
+    for while attempts < maxAttempts && (last == none || last.status == 503)
+      last = query one path in inspect
+      attempts += 1
+      return last.status
+  )
+  return { path, attempts, statuses: log, ok: last.ok, value: last.ok ? last.body.value : none }
+}
+
+let manual = [
+  fetchWithRetry("/api/flaky/invoice?fail=1", 4),
+  fetchWithRetry("/api/users/99", 4)
+]
+
+// Creating an order is not idempotent, so it gets no retry clause.
+let order = query one "/api/orders" in api with {
+  method: "POST",
+  body: { userId: 1, lines: [{ sku: "CB-04", quantity: 1 }] }
+}
+
+return {
+  recovered: { value: recovered.value, attempt: recovered.attempt },
+  exhausted,
+  manual,
+  order: order.id
+}

@@ -1,0 +1,48 @@
+// Turn raw API responses into structured datasets: a catalog grouped by
+// category and a flat list of order lines with names and totals.
+let api = net::rest::client({ baseUrl: @base, encoding: "json" })
+
+let products = query "/api/products" in api
+let bySku = object::from_entries(products[* return [.sku, .]])
+
+func round2(number) => math::round(number * 100) / 100
+// Nested conditionals need parentheses: an unparenthesized chain groups to the
+// left and returns the wrong branch (MontFerret/ferret#1168).
+func stockStatus(stock) => stock == 0 ? "sold out" : (stock < 5 ? "low" : "in stock")
+
+let catalog = (
+  for product in products
+    collect category = product.category into items = product
+    sort category
+    return {
+      category,
+      products: (
+        for item in items
+          sort item.price desc
+          return { sku: item.sku, name: item.name, price: item.price, status: stockStatus(item.stock) }
+      ),
+      stockValue: round2(math::sum(items[* return .price * .stock]))
+    }
+)
+
+// Nested orders become one record per line. Unknown SKUs keep their code.
+let ordersPath = "/api/users/" + to_string(@user) + "/orders"
+let lines = (
+  for order in query ordersPath in api
+    for line in order.lines
+      let product = bySku[line.sku]
+      return {
+        order: order.id,
+        status: order.status,
+        product: product?.name ?? line.sku,
+        quantity: line.quantity,
+        total: round2(line.quantity * line.unitPrice)
+      }
+)
+
+return {
+  catalog,
+  user: @user,
+  lines,
+  openValue: round2(math::sum(lines[* filter .status != "cancelled" return .total]))
+}

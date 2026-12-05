@@ -1,7 +1,8 @@
 # Ferret Examples
 
 Run small FQL programs and explore how Ferret v2 handles parameters, collections,
-local files, and functions supplied by an application.
+local files, web APIs, HTML pages, browsers, and functions supplied by an
+application.
 
 ## Build and run
 
@@ -44,12 +45,44 @@ example teaches, its parameters, and its expected output.
    a project analyzer.
 8. [Documents](examples/documents/README.md): CSV, JSON, YAML, TOML, XML,
    Excel, PDF, and archives.
-9. [Showcase](examples/showcase/README.md): a multi-format ETL pipeline and an
-   application log analyzer.
+9. [HTTP and REST](examples/http/README.md): requests, reusable REST
+   clients, pagination, aggregation, request bodies, error handling, retries,
+   and content negotiation.
+10. [Static scraping](examples/scraping/README.md): HTML parsing, CSS and
+    XPath selection, query expressions, product and table extraction,
+    articles, links, robots.txt, and sitemaps.
+11. [Browser automation](examples/browser/README.md): JavaScript-rendered
+    pages, waiting, forms, navigation, infinite scrolling, network events,
+    cookies, frames, screenshots, and PDFs.
+12. [Showcase](examples/showcase/README.md): a multi-format ETL pipeline, an
+    application log analyzer, a website audit, a news digest, and a dynamic
+    product catalog.
 
 Pass any source file to `run` using a relative or absolute path. Relative FQL
 file reads resolve from the script's directory, so you can keep assets beside
 the script.
+
+## Web examples
+
+The HTTP, scraping and browser examples read a local fixture website instead
+of the internet. Start it with `make fixtures` (http://127.0.0.1:8080), then
+pass its address:
+
+```sh
+./bin/ferret-examples run examples/http/rest-client/main.fql --allow-loopback --param base=http://127.0.0.1:8080
+```
+
+- Ferret's network policy denies loopback by default. `--allow-loopback`
+  opens 127.0.0.1 and ::1 only; private and link-local networks stay denied.
+- `--cdp <url>` registers a browser driver for a **dedicated** Chromium
+  endpoint, and `--browser-origin <origin>` restricts it to the listed
+  origins. Without `--cdp`, no browser is used. Ordinary examples run without
+  Chrome or Chromium installed.
+- `make verify-browser` runs the browser examples in Docker against a pinned
+  Chromium image.
+
+Use static parsing for server-rendered HTML. Use the browser when content is
+built by JavaScript or needs clicks, navigation or cookies.
 
 ## Connect a Wire client
 

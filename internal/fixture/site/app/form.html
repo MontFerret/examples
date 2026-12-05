@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sign up</title></head>
+<body>
+  <h1>Sign up for updates</h1>
+  <form id="signup" action="/app/signup" method="post" novalidate>
+    <label>Name <input name="name" type="text"></label>
+    <label>Email <input name="email" type="email"></label>
+    <label>Plan
+      <select name="plan">
+        <option value="free">Free</option>
+        <option value="team">Team</option>
+        <option value="enterprise">Enterprise</option>
+      </select>
+    </label>
+    <label><input name="topics" type="checkbox" value="releases"> Releases</label>
+    <label><input name="topics" type="checkbox" value="security"> Security</label>
+    <button type="submit">Sign up</button>
+  </form>
+  <ul id="errors"></ul>
+  <script>
+    // Client-side validation runs before the browser submits the form.
+    document.getElementById("signup").addEventListener("submit", (event) => {
+      const form = event.target;
+      const errors = [];
+      if (!form.name.value.trim()) errors.push("Name is required");
+      if (!/^[^@\s]+@[^@\s]+$/.test(form.email.value)) errors.push("Email is invalid");
+      const list = document.getElementById("errors");
+      list.innerHTML = "";
+      for (const message of errors) {
+        const item = document.createElement("li");
+        item.textContent = message;
+        list.appendChild(item);
+      }
+      if (errors.length) {
+        event.preventDefault();
+        list.dataset.count = errors.length;
+      }
+    });
+  </script>
+</body>
+</html>

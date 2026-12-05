@@ -3,8 +3,10 @@
 ## Compose the Native engine
 
 [internal/runtime/engine.go](../internal/runtime/engine.go) is the composition
-point. It calls `ferret.New`, inherits the full Native standard library, and
-registers published Contrib modules through a single `WithModules` call:
+point. `runtime.New(root, log, config)` builds a `Host` that owns one Native
+engine and the HTML drivers registered in it. It calls `ferret.New`, inherits
+the full Native standard library, and registers published Contrib modules
+through a single `WithModules` call:
 
 | Module | Version | Namespace |
 |---|---|---|
@@ -15,6 +17,11 @@ registers published Contrib modules through a single `WithModules` call:
 | `contrib/modules/archive` | `v1.0.0-rc.7` | `archive::` |
 | `contrib/modules/document/xlsx` | `v1.0.0-rc.12` | `document::xlsx::` |
 | `contrib/modules/document/pdf` | `v1.0.0-rc.12` | `document::pdf::` |
+| `contrib/modules/net/rest` | `v1.0.0-rc.15` | `net::rest::` |
+| `contrib/modules/web/html` | `v1.0.0-rc.30` | `web::html::` (plus legacy global names) |
+| `contrib/modules/web/article` | `v1.0.0-rc.19` | `web::article::` |
+| `contrib/modules/web/robots` | `v1.0.0-rc.18` | `web::robots::` |
+| `contrib/modules/web/sitemap` | `v1.0.0-rc.18` | `web::sitemap::` |
 
 Each constructor returns a Native module that registers its own namespaces
 during engine bootstrap. The archive, XLSX and PDF modules open files by path
@@ -30,6 +37,52 @@ directories or read file metadata
 ([MontFerret/ferret#1162](https://github.com/MontFerret/ferret/issues/1162)).
 The application does not add a host function for this. The filesystem
 examples read a manifest of paths instead.
+
+## Network access and HTML drivers
+
+`runtime.Config` carries the host capabilities that local and Wire sessions
+share. The CLI builds it once per command from `--allow-loopback`, `--cdp`
+and `--browser-origin`, so a Wire client gets the same network policy and
+drivers as `run`.
+
+- **Core network policy.** `ferret.WithNetworkOptions` configures the engine's
+  network service, which the engine owns and closes. Ferret's default policy
+  denies loopback, private and link-local addresses. `AllowLoopback` adds
+  `WithAllowLocalhost(true)` and nothing else. `io::net::http` and
+  `net::rest` use this service.
+- **Memory driver.** The static HTML driver has its own HTTP client, so the
+  engine policy does not reach it. The host gives it a transport whose dialer
+  applies the same address rules to every resolved connection, including
+  redirects. The transport does not read proxy settings from the
+  environment. It also disables the driver's automatic retries so that
+  request counts stay deterministic. It is the default HTML driver.
+- **CDP driver.** It is registered only when `CDPAddress` is set. There is no
+  default endpoint, so the runner never attaches to a personal browser.
+  `BrowserOrigins` enables the driver's origin allowlist, which uses
+  browser-wide `Fetch` interception. This restricts the whole endpoint, so
+  use a dedicated browser. It is request interception, not network isolation:
+  WebSockets and some background traffic are not covered.
+- **Sitemap module.** `web::sitemap` uses its own HTTP client and ignores the
+  engine policy
+  ([MontFerret/contrib#163](https://github.com/MontFerret/contrib/issues/163)).
+  The host does not wrap it, so the gap stays visible. Treat sitemap URLs as
+  reachable from the host until it is fixed.
+
+### Driver lifetime
+
+The HTML module never closes drivers. `Host.Close` closes the engine first,
+after the CLI has settled all local and Wire work, and then closes each
+driver. Closing the CDP driver releases its connections and, with an origin
+policy, the browser-wide interception. It does not close the browser, which
+the host does not own.
+
+Pages are owned by the session that opened them. The VM closes them when the
+session ends, whether it succeeded, failed or was cancelled. The browser
+tests check that no fixture page remains open after each run.
+`cdp.WithManagedPageCleanup` is not used: it disposes every page the driver
+owns at once, including pages of concurrent Wire sessions.
+
+## Host functions and shared configuration
 
 `WithFunctionsRegistrar` adds `demo::greet` to the same library. The function
 receives the invocation context and a Ferret value. It checks cancellation,
@@ -102,8 +155,27 @@ the runtime. Add a case with independently written expected JSON to the
 example tests in `internal/cli`, and document the example in its category
 README.
 
-For future HTTP servers, event-driven examples, or browser workflows, document
-their external requirements, which host modules they need, how to stop them,
-and how they release open services or subscriptions. Keep the initial examples
-runnable offline. For tests that exercise ongoing work, use a cancellable
-query such as [wait.fql](../internal/runtime/testdata/wait.fql).
+Web examples take the fixture server's address as `@base`. Add pages and API
+routes to [internal/fixture](../internal/fixture) and keep their data small
+and fixed. Tests start the fixture on an ephemeral loopback port and can
+assert on its request log, for example to prove that a disallowed page was
+never requested. Browser examples also get a case in
+[browser_examples_test.go](../internal/cli/browser_examples_test.go), which
+runs only with `-tags browser` and fails without a browser. For tests that
+exercise ongoing work, use a cancellable query such as
+[wait.fql](../internal/runtime/testdata/wait.fql).
+
+## Verification
+
+`make verify` runs formatting, vet (including the browser build tag), build,
+tests and race tests without a browser or internet access.
+
+`make verify-browser` runs
+[scripts/verify-browser.sh](../scripts/verify-browser.sh). The script:
+1. starts the pinned `ghcr.io/montferret/chromium` image,
+2. runs `go test -race -tags browser` in a Go container that shares the
+   browser container's network namespace, so the browser reaches the
+   fixture server on 127.0.0.1,
+3. removes the browser container on exit.
+
+CI runs it as a separate job.

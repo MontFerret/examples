@@ -1,0 +1,6 @@
+// A request timeout that on error cannot recover (MontFerret/ferret#1167).
+// Run with --param ms=500 --param timeout=50. The program fails instead of
+// returning the fallback. Use the CLI --timeout to bound a whole run.
+let api = net::rest::client({ baseUrl: @base, encoding: "json" })
+
+return query one "/api/slow" in api with { query: { ms: @ms } } options { timeout: @timeout } on error return "timed out"

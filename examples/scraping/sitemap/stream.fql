@@ -1,0 +1,11 @@
+// Stream a sitemap tree lazily and stop as soon as enough URLs are found.
+// Nested sitemaps after the stopping point are never downloaded.
+// Run with --param section=news --param limit=2
+let wanted = "/" + @section + "/"
+
+return (
+  for entry in web::sitemap::stream(@base + "/sitemap.xml")
+    filter contains(entry.loc, wanted)
+    limit @limit
+    return { path: substring(entry.loc, length(@base)), source: substring(entry.source, length(@base)) }
+)

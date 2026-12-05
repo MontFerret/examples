@@ -1,0 +1,72 @@
+// Turn repeated product cards into clean records: normalize prices and stock,
+// tolerate missing parts and broken markup, and drop duplicate listings.
+let doc = web::html::open(@base + "/shop/")
+
+// "$1,279.00" and "USD 129" become numbers. Text without digits is no price.
+func parsePrice(text) {
+  let digits = regex_replace(text ?? "", "[^0-9.]", "")
+  return digits == "" ? none : to_float(digits)
+}
+
+func availability(text) {
+  let label = lower(trim(text ?? ""))
+  let left = regex_find(label, "only ([0-9]+) left")
+  return {
+    status: label == "in stock" ? "in_stock"
+      : (label == "out of stock" ? "out_of_stock"
+      : (left != none ? "low_stock"
+      : (label == "pre-order" ? "preorder" : "unknown"))),
+    quantity: left == none ? none : to_int(left.groups[0])
+  }
+}
+
+let listings = (
+  for card, position in query "article.product" in doc using css
+    let href = query one '.details >> :attr("href")' in card using css
+    let price = parsePrice(query one '.price >> :text()' in card using css)
+    let was = parsePrice(query one '.was >> :text()' in card using css)
+    return {
+      position,
+      sku: card.attributes["data-sku"],
+      // ownText ignores nested elements, so a heading that swallowed the rest of
+      // a broken card still yields just its own name.
+      name: query one 'h2.name >> :ownText() >> :normalize()' in card using css,
+      price,
+      onSale: was != none && price != none && price < was,
+      stock: availability(query one '.stock >> :text()' in card using css),
+      rating: card.attributes["data-rating"] == none ? none : to_float(card.attributes["data-rating"]),
+      badge: query one '.badge >> :text()' in card using css,
+      url: href == none ? none : web::html::resolve_url(doc, href)
+    }
+)
+
+// Count before grouping: a grouped collect currently overwrites the let it
+// iterates (MontFerret/ferret#1155, fixed on Core main).
+let listingCount = collections::count(listings)
+
+// Keep the first listing of each SKU and remember how often it was listed.
+let products = (
+  for listing in listings
+    collect sku = listing.sku into copies = listing
+    let first = copies[0]
+    sort first.position
+    return {
+      sku,
+      name: first.name,
+      price: first.price,
+      onSale: first.onSale,
+      stock: first.stock,
+      rating: first.rating,
+      badge: first.badge,
+      url: first.url,
+      listings: collections::count(copies)
+    }
+)
+
+return {
+  listings: listingCount,
+  products,
+  duplicates: products[* filter .listings > 1 return .sku],
+  withoutPrice: products[* filter .price == none return .sku],
+  inStockValue: math::sum(products[* filter .stock.status == "in_stock" && .price != none return .price])
+}

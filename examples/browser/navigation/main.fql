@@ -1,0 +1,41 @@
+// Follow "Next" links through a multi-page guide, then move through history.
+// Run with --param maxPages=5
+let page = web::html::open(@base + "/app/docs/1.html", { driver: "cdp" })
+
+var visited = 1
+var hasNext = query exists "a.next" in page using css
+
+// Read the current page, then click through. The loop stops when there is no
+// next link or after maxPages pages, whichever comes first.
+let parts = (
+  for do while hasNext && visited < @maxPages
+    let current = { path: substring(page.url, length(@base)), heading: web::html::inner_text(page, "h1") }
+    // Subscribe to the navigation event first, then click. Calling click and
+    // then wait_navigation can miss a navigation that finishes quickly.
+    waitfor event "navigation" in page
+      trigger web::html::click(page, "a.next")
+      timeout 10s
+    visited += 1
+    hasNext = query exists "a.next" in page using css
+    return current
+)
+
+let last = { path: substring(page.url, length(@base)), heading: web::html::inner_text(page, "h1") }
+
+// History works like the browser's back and forward buttons.
+web::html::navigate_back(page)
+let back = substring(page.url, length(@base))
+web::html::navigate_forward(page)
+let forward = substring(page.url, length(@base))
+
+// navigate loads any address in the same tab.
+web::html::navigate(page, @base + "/app/docs/1.html")
+
+return {
+  pages: arrays::concat(parts, [last]),
+  visited,
+  reachedEnd: !hasNext,
+  back,
+  forward,
+  returnedTo: page.title
+}

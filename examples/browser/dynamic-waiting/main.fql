@@ -1,0 +1,39 @@
+// Wait for content that arrives after the page has loaded. Each wait ends on
+// a condition, never on a fixed sleep, and every wait has a deadline.
+let page = web::html::open(@base + "/app/delayed.html", { driver: "cdp" })
+
+// Right after load, the table is still empty.
+let before = {
+  rows: query count "#inventory tr.item" in page using css,
+  state: (query one "#status" in page using css).attributes["data-state"]
+}
+
+// wait_element blocks until a selector matches (here up to 5 seconds).
+web::html::wait_element(page, "#inventory tr.item", 5000)
+
+// The spinner is removed and the status attribute flips to "ready".
+web::html::wait_no_element(page, ".spinner", 5000)
+web::html::wait_attr(page, "#status", "data-state", "ready", 5000)
+
+// waitfor value polls any expression until it has a value or the timeout ends.
+let soldOut = waitfor value (query one "tr.sold-out" in page using css)
+  timeout 5s
+  every 50ms
+  on timeout return none
+
+// A condition that never becomes true ends with the fallback instead of hanging.
+let discontinued = waitfor value (query one "tr.discontinued" in page using css)
+  timeout 300ms
+  every 50ms
+  on timeout return "not listed"
+
+return {
+  before,
+  after: {
+    rows: query count "#inventory tr.item" in page using css,
+    status: (query one "#status" in page using css).innerText,
+    spinner: query exists ".spinner" in page using css
+  },
+  soldOut: (query one ".sku" in soldOut using css).innerText,
+  discontinued
+}

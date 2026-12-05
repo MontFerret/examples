@@ -1,0 +1,38 @@
+// Sign in with the fixture's synthetic account, then use the session cookie.
+// The credentials exist only in the local fixture server and protect nothing.
+let page = web::html::open(@base + "/app/account", { driver: "cdp" })
+let domain = regex_find(@base, "^https?://([^/:]+)").groups[0]
+
+// Without a session cookie the account page redirects to the sign-in form.
+let anonymous = substring(page.url, length(@base))
+
+web::html::input(page, "input[name=username]", "demo")
+web::html::input(page, "input[name=password]", "demo-password")
+waitfor event "navigation" in page
+  trigger web::html::click(page, "button[type=submit]")
+  timeout 10s
+
+let session = web::html::cookie_get(page, "session")
+let signedIn = {
+  path: substring(page.url, length(@base)),
+  user: web::html::inner_text(page, "#user"),
+  // httpOnly cookies are hidden from page scripts but visible to the driver.
+  cookie: { value: session.value, path: session.path, httpOnly: session.httpOnly }
+}
+
+// Cookies set by the program travel with later requests in the same page.
+web::html::cookie_set(page, { name: "theme", value: "dark", domain, path: "/app" })
+web::html::navigate(page, @base + "/app/account")
+let themed = web::html::inner_text(page, "#theme")
+
+// Deleting the session cookie ends the session.
+web::html::cookie_del(page, "session")
+web::html::navigate(page, @base + "/app/account")
+
+return {
+  anonymous,
+  signedIn,
+  themed,
+  afterDelete: substring(page.url, length(@base)),
+  cookies: arrays::sorted(page.cookies[* return .name])
+}

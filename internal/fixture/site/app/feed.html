@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Feed</title>
+  <style>.post { height: 400px; border-bottom: 1px solid #ccc; }</style>
+</head>
+<body>
+  <h1>Latest posts</h1>
+  <div id="feed" data-page="0" data-more="true"></div>
+  <p id="end" hidden>You have reached the end.</p>
+  <script>
+    // Each page of the feed loads when the reader nears the bottom. Pages
+    // overlap by one post, as real feeds often do after new posts arrive.
+    const feed = document.getElementById("feed");
+    let loading = false;
+    async function loadNext() {
+      if (loading || feed.dataset.more !== "true") return;
+      loading = true;
+      const page = Number(feed.dataset.page) + 1;
+      const response = await fetch("/api/feed?page=" + page);
+      const data = await response.json();
+      for (const item of data.items) {
+        const post = document.createElement("article");
+        post.className = "post";
+        post.dataset.id = item.id;
+        post.textContent = item.title;
+        feed.appendChild(post);
+      }
+      feed.dataset.page = page;
+      feed.dataset.more = String(data.more);
+      if (!data.more) document.getElementById("end").hidden = false;
+      loading = false;
+    }
+    window.addEventListener("scroll", () => {
+      if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 100) loadNext();
+    });
+    loadNext();
+  </script>
+</body>
+</html>

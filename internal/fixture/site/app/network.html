@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Report viewer</title></head>
+<body>
+  <h1>Report viewer</h1>
+  <button id="load">Load report</button>
+  <button id="broken">Load missing report</button>
+  <pre id="output"></pre>
+  <script>
+    // Each button sends one request. The page shows the result, but the
+    // program reads it from the network event instead.
+    async function load(url) {
+      const response = await fetch(url, { headers: { Accept: "application/json" } });
+      document.getElementById("output").textContent = response.status + " " + (await response.text());
+    }
+    document.getElementById("load").addEventListener("click", () => load("/api/report"));
+    document.getElementById("broken").addEventListener("click", () => load("/api/status/404"));
+  </script>
+</body>
+</html>

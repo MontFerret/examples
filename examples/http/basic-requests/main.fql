@@ -1,0 +1,28 @@
+// Low-level HTTP with the standard library. Every call returns the raw
+// response body as binary, so the program decides how to decode it.
+func getJSON(url) => encoding::json_parse(to_string(io::net::http::get(url)))
+
+let user = getJSON(@base + "/api/users/1")
+
+// A request object adds headers. The fixture echoes the ones it received.
+let echoed = encoding::json_parse(to_string(io::net::http::get({
+  url: @base + "/api/headers",
+  headers: { Accept: "application/json", "X-Request-Id": "req-42" }
+})))
+
+// Redirects are followed by the network policy (up to 10 hops by default).
+let redirected = getJSON(@base + "/api/redirect")
+
+// io::net::http does not expose the status code. A 404 still returns its body,
+// so check the payload, or use net::rest when the status matters.
+let missing = getJSON(@base + "/api/users/99")
+
+let report = to_string(io::net::http::get(@base + "/api/report.txt"))
+
+return {
+  user: { id: user.id, name: user.name, team: user.team },
+  headers: echoed.headers,
+  redirectedTo: redirected.name,
+  missing: { error: missing.error, status: missing.status },
+  reportLines: split(trim(report), "\n")
+}

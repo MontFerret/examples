@@ -1,0 +1,138 @@
+// Build a catalog report from a JavaScript storefront: page through every
+// product, filter by category, normalize prices and availability, find
+// duplicate listings and summarize the result.
+// Run with --param maxPages=10 --param 'categories=["peripherals","audio"]'
+let page = web::html::open(@base + "/app/store.html", { driver: "cdp" })
+
+// The storefront marks #results with data-state="ready" after each render.
+// The check yields none until the requested category and page are shown.
+func readyResults(category, pageNumber) {
+  let results = query one "#results" in page using css
+  let attrs = results.attributes
+  return attrs["data-state"] == "ready" && attrs["data-category"] == category && to_int(attrs["data-page"]) == pageNumber
+    ? results
+    : none
+}
+
+func waitForResults(category, pageNumber) => waitfor value readyResults(category, pageNumber) timeout 10s every 50ms
+
+func readCards() => (
+  for card in query "#results .card" in page using css
+    let was = query one ".was" in card using css
+    return {
+      sku: card.attributes["data-sku"],
+      name: (query one ".name" in card using css).innerText,
+      price: (query one ".price" in card using css).innerText,
+      was: was == none ? none : was.innerText,
+      availability: (query one ".availability" in card using css).innerText
+    }
+)
+
+// Page through one category with the Next button, up to maxPages pages.
+func crawl(category) {
+  var results = waitForResults(category, 1)
+  var pageNumber = 1
+  let pages = (
+    for while pageNumber < to_int(results.attributes["data-pages"]) && pageNumber < @maxPages
+      let cards = readCards()
+      web::html::click(page, "#next")
+      pageNumber += 1
+      results = waitForResults(category, pageNumber)
+      return cards
+  )
+  return {
+    category,
+    pages: to_int(results.attributes["data-pages"]),
+    visited: pageNumber,
+    cards: arrays::concat(arrays::flatten(pages), readCards())
+  }
+}
+
+let all = crawl("all")
+
+// Filtering is client-side state too: select a category and wait for it.
+let filtered = (
+  for category in @categories
+    web::html::select(page, "#category", [category])
+    let result = crawl(category)
+    return { category, pages: result.pages, skus: result.cards[*].sku }
+)
+
+// "$1,279.00", "129.00 USD" and "Price on request" become 1279, 129 and none.
+func parsePrice(text) {
+  let digits = regex_replace(text ?? "", "[^0-9.]", "")
+  return digits == "" ? none : to_float(digits)
+}
+
+func availability(text) {
+  let label = lower(trim(text))
+  let left = regex_find(label, "^([0-9]+) left$")
+  return left != none ? { status: "low_stock", quantity: to_int(left.groups[0]) }
+    : (label == "in stock" ? { status: "in_stock", quantity: none }
+    : (label == "sold out" ? { status: "out_of_stock", quantity: 0 }
+    : (label == "backorder" ? { status: "backorder", quantity: 0 } : { status: "unknown", quantity: none })))
+}
+
+let listings = (
+  for card, position in all.cards
+    let price = parsePrice(card.price)
+    let was = parsePrice(card.was)
+    return {
+      position,
+      sku: card.sku,
+      name: card.name,
+      price,
+      currency: price == none ? none : "USD",
+      discount: was == none || price == none ? none : math::round((1 - price / was) * 100),
+      stock: availability(card.availability)
+    }
+)
+
+// Read totals before grouping: a grouped collect currently overwrites the let
+// it iterates (MontFerret/ferret#1155, fixed on Core main).
+let listed = collections::count(listings)
+let skus = listings[*].sku
+let priced = listings[* filter .price != none]
+let onRequest = arrays::unique(listings[* filter .price == none return .sku])
+
+let products = (
+  for listing in listings
+    collect sku = listing.sku into copies = listing
+    let first = copies[0]
+    sort first.position
+    return {
+      sku,
+      name: first.name,
+      price: first.price,
+      discount: first.discount,
+      stock: first.stock.status,
+      quantity: first.stock.quantity,
+      listings: collections::count(copies),
+      positions: copies[*].position
+    }
+)
+
+func round2(number) => math::round(number * 100) / 100
+
+return {
+  crawl: { pages: all.pages, visited: all.visited, listings: listed, products: collections::count(products) },
+  filters: filtered,
+  duplicates: products[* filter .listings > 1 return { sku: .sku, positions: .positions }],
+  availability: (
+    for status in products[*].stock
+      collect value = status with count into total
+      sort value
+      return { status: value, total }
+  ),
+  prices: {
+    min: math::min(priced[*].price),
+    max: math::max(priced[*].price),
+    // One price per product, so duplicate listings do not skew the mean.
+    mean: round2(math::mean(products[* filter .price != none return .price])),
+    onRequest
+  },
+  onSale: products[* filter .discount != none return { sku: .sku, price: .price, discount: .discount }],
+  lowStock: products[* filter .stock == "low_stock" return { sku: .sku, left: .quantity }],
+  unavailable: products[* filter .stock in ["out_of_stock", "backorder"] return .sku],
+  skusSeen: collections::count(arrays::unique(skus))
+}

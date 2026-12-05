@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <sitemap><loc>{{origin}}/sitemaps/pages.xml</loc><lastmod>2024-05-10</lastmod></sitemap>
+  <sitemap><loc>{{origin}}/sitemaps/news.xml</loc><lastmod>2024-05-08</lastmod></sitemap>
+  <sitemap><loc>{{origin}}/sitemaps/archive/index.xml</loc><lastmod>2024-01-02</lastmod></sitemap>
+</sitemapindex>

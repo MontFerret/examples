@@ -1,0 +1,92 @@
+// Build a news digest: discover articles from the news index and the news
+// sitemap, extract clean content, drop duplicates and non-articles, assign
+// each story a section with fixed keyword rules, and sort by publication time.
+// Run with --param since=2024-04-01T00:00:00Z --param 'sections=["security","releases","tutorials","community"]' --param maxArticles=10
+func path(url) => substring(url, length(@base))
+func withoutFragment(url) => split(url, "#")[0]
+
+// 1. Discovery from two sources. Links may be relative or carry fragments.
+let index = web::html::open(@base + "/news/")
+let fromIndex = (query "a.story" in index using css)[* return withoutFragment(web::html::resolve_url(index, .attributes.href))]
+let fromSitemap = web::sitemap::urls(@base + "/sitemaps/news.xml")[* filter contains(.loc, "/news/") && ends_with(.loc, ".html") return .loc]
+let candidates = arrays::sorted(arrays::unique(arrays::concat(fromIndex, fromSitemap)))
+
+// 2. Extraction. A missing page is reported instead of stopping the digest.
+let fetched = (
+  for url in candidates
+    limit @maxArticles
+    let page = web::html::open(url) on error return none
+    let article = page == none ? none : web::article::extract(page)
+    return { url, article }
+)
+
+let failed = fetched[* filter .article == none return path(.url)]
+let notArticles = fetched[* filter .article != none && .article.text == none return path(.url)]
+let articles = fetched[* filter .article != none && .article.text != none]
+
+// 3. Deterministic sections: the first rule whose keywords appear in the
+// title, tags or category wins.
+let rules = [
+  { section: "security", keywords: ["security", "advisory", "firmware", "vulnerability"] },
+  { section: "releases", keywords: ["release", "released", "version"] },
+  { section: "tutorials", keywords: ["tutorial", "explained", "how to"] },
+  { section: "community", keywords: ["community", "meetup", "events"] }
+]
+
+func sectionOf(article) {
+  let haystack = lower(join(arrays::concat([article.title], article.tags ?? [], article.categories ?? []), " "))
+  let matched = rules[* filter collections::count(.keywords[* filter contains(haystack, .)]) > 0 return .section]
+  return arrays::first(matched) ?? "general"
+}
+
+let stories = (
+  for item in articles
+    let article = item.article
+    return {
+      url: path(item.url),
+      canonical: path(article.canonicalUrl ?? item.url),
+      title: article.title,
+      author: article.byline,
+      published: article.publishedAt,
+      section: sectionOf(article),
+      minutes: article.readingTimeMinutes,
+      summary: article.excerpt
+    }
+)
+
+// 4. Duplicates share a canonical URL. The canonical page itself wins.
+let unique = (
+  for story in stories
+    collect canonical = story.canonical into copies = story
+    let original = arrays::first(copies[* filter .url == canonical]) ?? copies[0]
+    return object::merge(original, { copies: collections::count(copies) - 1 })
+)
+
+// 5. Filter by date and section, newest first.
+let selected = (
+  for story in unique
+    filter story.published != none && story.published >= @since
+    filter arrays::contains(@sections, story.section)
+    sort story.published desc
+    return story
+)
+
+let undated = unique[* filter .published == none return .url]
+
+return {
+  since: @since,
+  stories: collections::count(selected),
+  timeline: selected[* return { published: .published, url: .url, section: .section }],
+  sections: (
+    for section in @sections
+      let items = selected[* filter .section == section return { title: .title, author: .author, published: .published, url: .url, minutes: .minutes, summary: .summary }]
+      filter collections::count(items) > 0
+      return { section, items }
+  ),
+  skipped: {
+    failed,
+    notArticles,
+    duplicates: unique[* filter .copies > 0 return { url: .url, copies: .copies }],
+    undated
+  }
+}

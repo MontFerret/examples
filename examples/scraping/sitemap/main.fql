@@ -1,0 +1,43 @@
+// Inspect a nested sitemap tree: the index, every discovered URL, recent
+// changes and the sections the site publishes.
+let root = @base + "/sitemap.xml"
+func path(url) => substring(url, length(@base))
+
+// fetch reads one document and does not follow nested indexes.
+let index = web::sitemap::fetch(root)
+
+// urls expands the whole tree depth-first and removes duplicate locations.
+let entries = web::sitemap::urls(root)
+let withDuplicates = web::sitemap::urls(root, { dedupe: false })
+
+// The tree is three levels deep. A smaller maxDepth is an error, not a cut-off.
+let shallow = web::sitemap::urls(root, { maxDepth: 1 }) on error return none
+
+// Group a derived list of paths: a grouped collect currently overwrites the let
+// it iterates (MontFerret/ferret#1155, fixed on Core main).
+let paths = entries[* return path(.loc)]
+let sections = (
+  for page in paths
+    let segments = split(page, "/")
+    collect section = collections::count(segments) > 2 ? segments[1] : "(root)" with count into total
+    sort total desc, section
+    return { section, total }
+)
+
+return {
+  index: { type: index.type, sitemaps: index.sitemaps[* return path(.loc)] },
+  discovered: collections::count(entries),
+  duplicates: collections::count(withDuplicates) - collections::count(entries),
+  shallowFailed: shallow == none,
+  sources: arrays::unique(entries[* return path(.source)]),
+  sections,
+  // lastmod is a string or none. ISO dates compare correctly as text.
+  changedSinceMay: (
+    for entry in entries
+      filter entry.lastmod != none && entry.lastmod >= @since
+      sort entry.lastmod desc, entry.loc
+      return { path: path(entry.loc), lastmod: entry.lastmod }
+  ),
+  undated: entries[* filter .lastmod == none return path(.loc)],
+  topPriority: entries[* filter .priority != none && .priority >= 0.9 return path(.loc)]
+}

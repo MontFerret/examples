@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Team picks</title>
+</head>
+<body>
+  <h1>Team picks</h1>
+  <ul id="picks"></ul>
+  <noscript><p class="notice">Enable JavaScript to see this week's picks.</p></noscript>
+  <script>
+    // The list exists only after this script runs.
+    const picks = [
+      { sku: "KB-01", name: "Mechanical keyboard", votes: 12 },
+      { sku: "HD-05", name: "Studio headset", votes: 9 },
+      { sku: "MN-03", name: "27-inch monitor", votes: 7 },
+      { sku: "CB-04", name: "USB-C cable", votes: 3 }
+    ];
+    const list = document.getElementById("picks");
+    for (const pick of picks) {
+      const item = document.createElement("li");
+      item.className = "pick";
+      item.dataset.sku = pick.sku;
+      item.innerHTML = '<span class="name"></span> <span class="votes"></span>';
+      item.querySelector(".name").textContent = pick.name;
+      item.querySelector(".votes").textContent = pick.votes + " votes";
+      list.appendChild(item);
+    }
+    document.title = "Team picks (" + picks.length + ")";
+  </script>
+</body>
+</html>

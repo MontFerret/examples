@@ -1,0 +1,26 @@
+// Read content from nested frames. page.frames lists the main document first,
+// then each child frame depth-first.
+let page = web::html::open(@base + "/app/frames.html", { driver: "cdp" })
+
+// The innermost frame loads last. Wait until all four documents are there.
+waitfor value (collections::count(page.frames) == 4 ? true : none)
+  timeout 10s
+  every 50ms
+
+// frames(page, property, pattern) filters frames by a regular expression.
+// The README describes an (offset, count) form that the module does not have
+// (MontFerret/contrib#169).
+func frame(name) => arrays::first(web::html::frames(page, "name", "^" + name + "$"))
+
+let stats = frame("stats")
+let alerts = frame("alerts")
+let news = frame("news")
+
+return {
+  frames: page.frames[* return { name: .name, path: substring(.url, length(@base)), title: .title }],
+  metrics: object::from_entries((query "dd.metric" in stats using css)[* return [.attributes["data-key"], to_float(.innerText)]]),
+  alerts: (query "li.alert" in alerts using css)[* return .innerText],
+  headlines: (query "li.headline" in news using css)[* return .innerText],
+  // The main document does not see elements inside its frames.
+  topLevelAlerts: query count "li.alert" in page using css
+}

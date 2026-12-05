@@ -1,0 +1,35 @@
+// Select elements, attributes and text with CSS selectors.
+let page = web::html::parse(to_string(io::fs::read("team.html")))
+
+// Class, attribute and pseudo-class selectors narrow the match.
+let current = web::html::elements(page, "#team .member:not(.former)")
+let engineers = web::html::elements(page, "[data-role=engineering] .name")
+let lead = web::html::element(page, ".member.lead > .name")
+let third = web::html::element(page, "#team .member:nth-child(3) .name")
+
+// Each element is a root for further selection. Optional parts may be missing.
+let members = (
+  for member in web::html::elements(page, "#team .member")
+    let email = web::html::element(member, "a.email")
+    return {
+      name: web::html::inner_text(member, ".name"),
+      role: member.attributes["data-role"],
+      since: member.attributes["data-since"] == none ? none : to_int(member.attributes["data-since"]),
+      email: email == none ? none : substring(email.attributes.href, 7),
+      skills: web::html::elements(member, ".skills li")[* return .innerText],
+      former: "former" in split(member.attributes.class, " ")
+    }
+)
+
+return {
+  currentCount: collections::count(current),
+  engineers: engineers[* return .innerText],
+  lead: lead.innerText,
+  third: third.innerText,
+  // element_exists checks without returning the element.
+  hasCareersLink: web::html::element_exists(page, "footer a[href='/careers']"),
+  hasInterns: web::html::element_exists(page, "[data-role=intern]"),
+  members,
+  // The same skill can appear for several people.
+  skills: arrays::sorted(arrays::unique(arrays::flatten(members[*].skills)))
+}

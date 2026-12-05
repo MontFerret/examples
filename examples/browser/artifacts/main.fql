@@ -1,0 +1,22 @@
+// Capture a rendered page as a PNG screenshot and as a PDF. Both functions
+// return binary values; this example checks their headers instead of
+// comparing pixels, which vary between browser builds.
+let page = web::html::open(@base + "/app/rendered.html", { driver: "cdp" })
+web::html::wait_element(page, "li.pick", 5000)
+
+let png = web::html::screenshot(page, { format: "png", width: 640, height: 360 })
+let pdf = web::html::pdf(page, { printBackground: true })
+
+// The first 24 bytes of a PNG hold its signature and the IHDR width and height.
+let header = substring(encoding::base64_encode(png), 0, 32)
+
+return {
+  png: { header, bytes: length(png) > 1000 },
+  pdf: {
+    // A PDF starts with %PDF- and ends with an %%EOF marker. Its page objects
+    // are compressed, so they cannot be counted with a text search.
+    signature: substring(to_string(pdf), 0, 5),
+    complete: contains(right(trim(to_string(pdf)), 16), "%%EOF"),
+    bytes: length(pdf) > 1000
+  }
+}

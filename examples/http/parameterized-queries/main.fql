@@ -1,0 +1,23 @@
+// Build request-specific query strings and headers from parameters.
+// Run with --param role=engineer --param team=platform --param search=e
+let api = net::rest::client({ baseUrl: @base, encoding: "json" })
+
+// with.query becomes the URL query string. Values are encoded for you.
+func findUsers(filters) => (query one "/api/users" in api with { query: object::merge(filters, { limit: 50 }) }).items
+
+let byRole = findUsers({ role: @role })
+let byRoleAndTeam = findUsers({ role: @role, team: @team })
+let bySearch = findUsers({ q: @search, active: true })
+
+// Per-request headers are merged with the client's defaults.
+let traced = query one "/api/headers" in api with {
+  headers: { "X-Request-Id": "users-" + @role }
+}
+
+return {
+  role: @role,
+  byRole: byRole[* return .name],
+  byRoleAndTeam: byRoleAndTeam[* return .name],
+  search: { term: @search, active: true, names: bySearch[* return .name] },
+  requestId: traced.headers["X-Request-Id"]
+}
