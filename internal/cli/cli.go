@@ -56,6 +56,7 @@ func runCommand(stdout, stderr io.Writer) *cobra.Command {
 		timeout time.Duration
 		wire    bool
 		address string
+		host    hostFlags
 	)
 
 	cmd := &cobra.Command{
@@ -69,6 +70,9 @@ func runCommand(stdout, stderr io.Writer) *cobra.Command {
 			if cmd.Flags().Changed("wire-addr") && !wire {
 				return errors.New("--wire-addr requires --wire")
 			}
+			if err := host.validate(); err != nil {
+				return err
+			}
 
 			params, err := parseParams(flags)
 			if err != nil {
@@ -76,7 +80,7 @@ func runCommand(stdout, stderr io.Writer) *cobra.Command {
 			}
 
 			var result []byte
-			err = withEngine(stderr, func(engine *ferret.Engine) error {
+			err = withEngine(stderr, host.config(), func(engine *ferret.Engine) error {
 				run := func(ctx context.Context) error {
 					if timeout > 0 {
 						var cancel context.CancelFunc
@@ -115,44 +119,55 @@ func runCommand(stdout, stderr io.Writer) *cobra.Command {
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "Set a local execution timeout (for example 10s)")
 	cmd.Flags().BoolVar(&wire, "wire", false, "Expose this runtime to a local Wire client during execution")
 	cmd.Flags().StringVar(&address, "wire-addr", runtime.DefaultWireAddress, "Wire loopback listener address")
+	host.register(cmd)
 
 	return cmd
 }
 
 func serveCommand(stderr io.Writer) *cobra.Command {
-	var address string
+	var (
+		address string
+		host    hostFlags
+	)
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Expose the embedded runtime to local Wire clients",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return withEngine(stderr, func(engine *ferret.Engine) error {
+			if err := host.validate(); err != nil {
+				return err
+			}
+
+			return withEngine(stderr, host.config(), func(engine *ferret.Engine) error {
 				return hostWire(cmd.Context(), engine, stderr, address, nil)
 			})
 		},
 	}
 	cmd.Flags().StringVar(&address, "wire-addr", runtime.DefaultWireAddress, "Wire loopback listener address")
+	host.register(cmd)
 
 	return cmd
 }
 
-func withEngine(log io.Writer, use func(*ferret.Engine) error) (err error) {
+// withEngine builds one host for the whole command. Local and Wire sessions
+// therefore share the same network policy and HTML drivers.
+func withEngine(log io.Writer, config runtime.Config, use func(*ferret.Engine) error) (err error) {
 	root, err := os.Getwd()
 	if err != nil {
 		return fmt.Errorf("find the working directory: %w", err)
 	}
 
-	engine, err := runtime.New(root, log)
+	host, err := runtime.New(root, log, config)
 	if err != nil {
 		return fmt.Errorf("create Ferret engine: %w", err)
 	}
 	defer func() {
-		if closeErr := engine.Close(); closeErr != nil {
+		if closeErr := host.Close(); closeErr != nil {
 			err = errors.Join(err, fmt.Errorf("close Ferret engine: %w", closeErr))
 		}
 	}()
 
-	return use(engine)
+	return use(host.Engine)
 }
 
 func hostWire(ctx context.Context, engine *ferret.Engine, stderr io.Writer, address string, run func(context.Context) error) error {

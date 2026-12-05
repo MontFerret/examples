@@ -3,6 +3,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -12,23 +13,80 @@ import (
 	csvmodule "github.com/MontFerret/contrib/modules/csv"
 	pdfmodule "github.com/MontFerret/contrib/modules/document/pdf"
 	xlsxmodule "github.com/MontFerret/contrib/modules/document/xlsx"
+	restmodule "github.com/MontFerret/contrib/modules/net/rest"
 	tomlmodule "github.com/MontFerret/contrib/modules/toml"
+	articlemodule "github.com/MontFerret/contrib/modules/web/article"
+	htmlmodule "github.com/MontFerret/contrib/modules/web/html"
+	"github.com/MontFerret/contrib/modules/web/html/drivers"
+	"github.com/MontFerret/contrib/modules/web/html/drivers/cdp"
+	"github.com/MontFerret/contrib/modules/web/html/drivers/memory"
+	robotsmodule "github.com/MontFerret/contrib/modules/web/robots"
+	sitemapmodule "github.com/MontFerret/contrib/modules/web/sitemap"
 	xmlmodule "github.com/MontFerret/contrib/modules/xml"
 	yamlmodule "github.com/MontFerret/contrib/modules/yaml"
 	"github.com/MontFerret/ferret/v2"
+	ferretnet "github.com/MontFerret/ferret/v2/pkg/net"
+	ferrethttp "github.com/MontFerret/ferret/v2/pkg/net/http"
 	value "github.com/MontFerret/ferret/v2/pkg/runtime"
 )
 
 const coreModule = "github.com/MontFerret/ferret/v2"
 
-// New constructs the application engine. The caller closes it after all local
-// and Wire work has settled. Extra options let tests observe Native lifecycle.
-func New(root string, log io.Writer, options ...ferret.Option) (*ferret.Engine, error) {
-	config := []ferret.Option{
+// Config holds the host capabilities that both local and Wire sessions share.
+// The zero value keeps Ferret's default network policy and registers only the
+// in-process HTML driver.
+type Config struct {
+	// AllowLoopback lets HTTP, REST and the memory HTML driver reach 127.0.0.1
+	// and ::1. Private and link-local networks stay denied.
+	AllowLoopback bool
+	// CDPAddress registers the "cdp" HTML driver for a dedicated browser
+	// endpoint. Empty means no browser driver is available.
+	CDPAddress string
+	// BrowserOrigins restricts the CDP driver to these exact origins through
+	// browser-wide request interception. Empty means unrestricted.
+	BrowserOrigins []string
+}
+
+// Host owns the engine and the HTML drivers registered in it. The caller
+// closes it after all local and Wire work has settled.
+type Host struct {
+	Engine  *ferret.Engine
+	drivers []drivers.Driver
+}
+
+// New constructs the application engine. Extra options let tests observe
+// Native lifecycle.
+func New(root string, log io.Writer, config Config, options ...ferret.Option) (*Host, error) {
+	static := memory.New(
+		memory.WithCustomTransport(guardedTransport(config.AllowLoopback)),
+		// A failed page fetch fails once, so fixture counters and error
+		// examples stay deterministic. Retrying belongs in the FQL program.
+		memory.WithMaxRetries(0),
+	)
+	owned := []drivers.Driver{static}
+	html := []htmlmodule.Option{htmlmodule.WithDefaultDriver(static)}
+
+	if config.CDPAddress != "" {
+		browserOptions := []cdp.Option{cdp.WithAddress(config.CDPAddress)}
+		if len(config.BrowserOrigins) > 0 {
+			browserOptions = append(browserOptions, cdp.WithAllowedOrigins(config.BrowserOrigins...))
+		}
+		browser := cdp.New(browserOptions...)
+		owned = append(owned, browser)
+		html = append(html, htmlmodule.WithDrivers(browser))
+	}
+
+	host := &Host{drivers: owned}
+	base := []ferret.Option{
 		// Native Ferret supplies the full standard library by default.
 		ferret.WithFSRoot(filesystemRoot(root)),
 		ferret.WithFSReadOnly(),
 		ferret.WithLog(log),
+		// io::net::http and net::rest share the engine's network policy.
+		// Only loopback is opened on request.
+		ferret.WithNetworkOptions(ferretnet.WithHTTPPolicies(
+			ferrethttp.WithAllowLocalhost(config.AllowLoopback),
+		)),
 		// Document modules decode bytes from io::fs::read. The archive, xlsx
 		// and pdf modules open paths through the same rooted, read-only
 		// filesystem, so they need no extra host access.
@@ -40,13 +98,46 @@ func New(root string, log io.Writer, options ...ferret.Option) (*ferret.Engine, 
 			archivemodule.New(),
 			xlsxmodule.New(),
 			pdfmodule.New(),
+			restmodule.New(),
+			htmlmodule.New(html...),
+			articlemodule.New(),
+			robotsmodule.New(),
+			sitemapmodule.New(),
 		),
 		ferret.WithFunctionsRegistrar(func(ns value.Namespace) {
 			ns.Namespace("demo").Function().A1().Add("greet", greet)
 		}),
 	}
 
-	return ferret.New(append(config, options...)...)
+	engine, err := ferret.New(append(base, options...)...)
+	if err != nil {
+		return nil, errors.Join(err, host.closeDrivers())
+	}
+	host.Engine = engine
+
+	return host, nil
+}
+
+// Close releases the engine first, then the drivers it borrowed. The HTML
+// module never closes drivers, so the host that created them does.
+func (h *Host) Close() error {
+	var err error
+	if h.Engine != nil {
+		err = h.Engine.Close()
+	}
+
+	return errors.Join(err, h.closeDrivers())
+}
+
+func (h *Host) closeDrivers() error {
+	var err error
+	for _, driver := range h.drivers {
+		if closeErr := driver.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close %s HTML driver: %w", driver.Name(), closeErr))
+		}
+	}
+
+	return err
 }
 
 func greet(ctx context.Context, arg value.Value) (value.Value, error) {

@@ -1,0 +1,5 @@
+// Opens a browser page and waits for an element that never appears, so the
+// caller's deadline cancels it in the middle of a browser wait.
+let page = web::html::open(@base + "/app/delayed.html", { driver: "cdp" })
+
+return waitfor value (query one ".never" in page using css) timeout 60s every 50ms

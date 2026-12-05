@@ -1,0 +1,51 @@
+// Extract readable article content and metadata from news pages.
+let pages = ["ferret-2-released", "community-meetup", "ferret-2-released-syndicated", "sale-banner"]
+
+let articles = (
+  for slug in pages
+    let page = web::html::open(@base + "/news/" + slug + ".html")
+    let article = web::article::extract(page)
+    return {
+      page: slug,
+      title: article.title,
+      byline: article.byline,
+      siteName: article.siteName,
+      // From article:published_time, or from a <time> element when the meta tag is missing.
+      publishedAt: article.publishedAt,
+      canonicalUrl: article.canonicalUrl,
+      section: arrays::first(article.categories ?? []),
+      tags: article.tags ?? [],
+      words: article.wordCount,
+      readingMinutes: article.readingTimeMinutes,
+      excerpt: article.excerpt,
+      // Pages without enough body text are not articles: text is none.
+      isArticle: article.text != none
+    }
+)
+
+// A syndicated copy points at the original through its canonical URL.
+// Group a derived list: a grouped collect currently overwrites the let it
+// iterates (MontFerret/ferret#1155, fixed on Core main).
+let readable = articles[* filter .isArticle]
+let unique = (
+  for article in readable
+    collect canonical = article.canonicalUrl into copies = article.page
+    return { canonical: substring(canonical, length(@base)), pages: copies }
+)
+
+// The functions also accept raw HTML, for example a body fetched with io::net::http.
+let html = to_string(io::net::http::get(@base + "/news/security-advisory.html"))
+let text = web::article::text(html)
+let markdown = web::article::markdown(html)
+
+return {
+  articles,
+  unique,
+  advisory: {
+    words: collections::count(split(text, " ")),
+    firstSentence: split(text, ". ")[0],
+    // The page has three paragraphs. Markdown currently comes back as a single
+    // block because paragraph breaks are lost (MontFerret/contrib#164).
+    markdownBlocks: collections::count(split(markdown, "\n\n"))
+  }
+}

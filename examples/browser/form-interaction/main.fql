@@ -1,0 +1,43 @@
+// Fill in and submit a form the way a user would: type, select, tick boxes and
+// click. Client-side validation runs in the page before anything is sent.
+// Run with --param name="Ada Lovelace" --param email=ada@example.test --param plan=team
+let page = web::html::open(@base + "/app/form.html", { driver: "cdp" })
+
+// 1. Submitting an empty form is stopped by the page's own validation.
+web::html::click(page, "button[type=submit]")
+web::html::wait_attr(page, "#errors", "data-count", "2", 5000)
+let rejected = {
+  url: substring(page.url, length(@base)),
+  errors: (query "#errors li" in page using css)[* return .innerText]
+}
+
+// 2. Fill in every field. input types text; select returns the chosen values.
+web::html::input(page, "input[name=name]", @name)
+web::html::input(page, "input[name=email]", @email)
+let chosen = web::html::select(page, "select[name=plan]", [@plan])
+web::html::click(page, "input[value=security]")
+
+let filled = {
+  name: (query one "input[name=name]" in page using css).value,
+  plan: chosen,
+  security: (query one "input[value=security]" in page using css).checked,
+  releases: (query one "input[value=releases]" in page using css).checked
+}
+
+// 3. Submit and wait for the server's confirmation page. The navigation event
+// is subscribed before the click, so a fast response cannot be missed.
+waitfor event "navigation" in page
+  trigger web::html::click(page, "button[type=submit]")
+  timeout 10s
+
+return {
+  rejected,
+  filled,
+  confirmation: {
+    url: substring(page.url, length(@base)),
+    title: page.title,
+    name: web::html::inner_text(page, "#name"),
+    plan: web::html::inner_text(page, "#plan"),
+    topics: (query "#topics li" in page using css)[* return .innerText]
+  }
+}

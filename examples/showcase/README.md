@@ -1,7 +1,10 @@
 # Showcase applications
 
-These two programs combine many language features and modules into small
-applications. Build with `make build` and run from the repository root.
+These programs combine many language features and modules into small
+applications. Build with `make build` and run from the repository root. The
+three web showcases read the fixture server (see the
+[HTTP README](../http/README.md#run-the-fixture-server)), and the dynamic
+catalog also needs a browser (see the [browser README](../browser/README.md)).
 
 ## Multi-format ETL pipeline
 
@@ -85,3 +88,107 @@ Known issues: [ferret#1155](https://github.com/MontFerret/ferret/issues/1155)
 (grouped loops iterate copies such as `window[*]`) and
 [ferret#1159](https://github.com/MontFerret/ferret/issues/1159) (the worker
 pattern avoids backslashes).
+
+## Website audit
+
+[website-audit/main.fql](website-audit/main.fql) audits the fixture site the
+way a polite crawler would:
+
+1. It reads robots.txt and checks every sitemap entry for the crawler name in
+   `agent`. Disallowed pages are reported and never requested.
+2. It streams the sitemap tree and audits at most `maxPages` permitted pages:
+   title length, meta description, `h1` count, repeated `h2` headings, a
+   canonical URL pointing elsewhere, and `noindex`. A page that fails to load
+   is reported as unreachable.
+3. It checks internal links found on those pages that were not audited
+   themselves. Robots rules apply, and at most `maxLinks` requests are made.
+   A REST client in `errorMode: "response"` reads each status.
+
+- Modules: `web/robots`, `web/sitemap`, `web/html`, `net/rest`.
+- Features: lazy streams with `limit`, block functions, mutable state,
+  conditional issue lists, `on error` for missing pages.
+- Parameters: `agent`, `maxPages`, `maxLinks`.
+
+```sh
+./bin/ferret-examples run examples/showcase/website-audit/main.fql --allow-loopback --param base=http://127.0.0.1:8080 --param agent=ferret-audit --param maxPages=11 --param maxLinks=40
+```
+
+Expected output (abbreviated):
+
+```
+{"agent":"ferret-audit","summary":{"audited":11,"healthy":5,"withIssues":6,"unreachable":1,"linksChecked":12,"brokenLinks":9},"skippedByRobots":["/shop/cart.html","/private/admin.html"],"pages":[{"path":"/","status":200,"title":"Ferret Supply Co. | Developer hardware","issues":[]},{"path":"/about.html","status":200,"title":"About us","issues":["missing meta description","duplicate h2"]},…],"linksNotChecked":["/private/admin.html"],"brokenLinks":[{"path":"/missing-promo.html","status":404,"foundOn":["/"]},…]}
+```
+
+With `--param agent=greedy-bot`, robots.txt disallows everything. The audit
+requests only robots.txt and the sitemaps. The tests check the fixture's
+request log to show that disallowed pages are never requested.
+
+`limit` reads past its last item before stopping
+([MontFerret/ferret#1169](https://github.com/MontFerret/ferret/issues/1169)).
+For the sitemap stream, this downloads one more sitemap than needed. The
+program ignores entries examined after the last audited page so the report
+matches the budget.
+
+## News digest
+
+[news-digest/main.fql](news-digest/main.fql) builds a digest from the
+fixture's news section:
+
+1. It discovers articles from the news index links and the news sitemap,
+   resolving relative links and dropping fragments.
+2. It extracts content with `web::article::extract`. A missing page and a
+   short promotional page are reported, not fatal.
+3. It drops copies that share a canonical URL with another story.
+4. It assigns each story to a section with fixed keyword rules, the first
+   matching rule winning. No AI is involved.
+5. It keeps stories published since `since` in the requested `sections`,
+   newest first.
+
+- Modules: `web/html`, `web/article`, `web/sitemap`.
+- Parameters: `since` (RFC 3339), `sections` (JSON list) and `maxArticles`
+  (a bound on pages fetched).
+
+```sh
+./bin/ferret-examples run examples/showcase/news-digest/main.fql --allow-loopback --param base=http://127.0.0.1:8080 --param since=2024-04-01T00:00:00Z --param 'sections=["security","releases","tutorials","community"]' --param maxArticles=10
+```
+
+Expected output (abbreviated):
+
+```
+{"since":"2024-04-01T00:00:00Z","stories":4,"timeline":[{"published":"2024-05-06T14:30:00Z","url":"/news/query-expressions.html","section":"tutorials"},…],"sections":[{"section":"security","items":[{"title":"Security advisory: firmware update for MN-03 monitors","author":"Chen Wei",…}]},…],"skipped":{"failed":["/news/retired-story.html"],"notArticles":["/news/sale-banner.html"],"duplicates":[{"url":"/news/ferret-2-released.html","copies":1}],"undated":[]}}
+```
+
+## Dynamic product catalog
+
+[dynamic-catalog/main.fql](dynamic-catalog/main.fql) reads a storefront
+that renders products with JavaScript, using the `cdp` browser driver:
+
+1. It pages through the whole catalog with the Next button, up to `maxPages`
+   pages. After each click it waits for the next page's cards to render.
+2. It selects each category in `categories` and pages through the filtered
+   results the same way.
+3. It normalizes display prices (`$1,279.00`, `129.00 USD`,
+   `Price on request`) and availability labels (`3 left`, `Sold out`,
+   `Backorder`). It also computes discounts from crossed-out prices.
+4. It reports duplicate listings, an availability breakdown, price
+   statistics over unique products, sale items, low stock and unavailable
+   products.
+
+- Requirements: a browser registered with `--cdp` that can reach the fixture
+  server.
+- Parameters: `maxPages` and `categories` (JSON list).
+- Features: block functions that click and wait, `for while` with page
+  budgets, `waitfor value` on a readiness check, grouping and statistics.
+
+```sh
+./bin/ferret-examples run examples/showcase/dynamic-catalog/main.fql --cdp http://127.0.0.1:9222 --allow-loopback --param base=http://127.0.0.1:8080 --param maxPages=10 --param 'categories=["peripherals","audio"]'
+```
+
+Expected output (abbreviated):
+
+```
+{"crawl":{"pages":4,"visited":4,"listings":12,"products":10},"filters":[{"category":"peripherals","pages":2,"skus":["KB-01","MS-02","KB-01","WB-08"]},{"category":"audio","pages":1,"skus":["HD-05","SP-09","HD-05"]}],"duplicates":[{"sku":"KB-01","positions":[0,6]},{"sku":"HD-05","positions":[3,11]}],"availability":[…],"prices":{"min":9.75,"max":1279,"mean":239.9,"onRequest":["DK-06"]},"onSale":[{"sku":"LP-07","price":39,"discount":20}],"lowStock":[{"sku":"MN-03","left":3},{"sku":"MN-04","left":2}],"unavailable":["MS-02","DK-06","SP-09"],"skusSeen":10}
+```
+
+The program reads values before each grouped `collect`, and groups derived
+lists ([MontFerret/ferret#1155](https://github.com/MontFerret/ferret/issues/1155)).

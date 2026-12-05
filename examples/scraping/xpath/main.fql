@@ -1,0 +1,36 @@
+// XPath can select by position, text and relationships that CSS cannot express,
+// and it can compute values such as counts and normalized strings.
+let page = web::html::parse(to_string(io::fs::read("library.html")))
+
+// web::html::xpath returns nodes, strings or numbers, depending on the expression.
+let total = web::html::xpath(page, "count(//div[@class='book'])")
+let titles = web::html::xpath(page, "//div[@class='book']/h2/text()")
+
+// The dd elements that follow a dt with a given label, up to the next dt.
+func field(book, label) => web::html::xpath(
+  book,
+  "./dl/dt[text()='" + label + "']/following-sibling::dd[preceding-sibling::dt[1][text()='" + label + "']]"
+)
+
+let books = (
+  for book in web::html::xpath(page, "//div[@class='book']")
+    let year = field(book, "Year")
+    return {
+      title: web::html::xpath(book, "string(./h2)"),
+      isbn: book.attributes["data-isbn"],
+      authors: field(book, "Authors")[* return .innerText],
+      year: collections::count(year) == 0 ? none : to_int(year[0].innerText),
+      // normalize-space trims and collapses whitespace inside XPath.
+      status: web::html::xpath(book, "normalize-space(.//dd[contains(@class, 'status')])")
+    }
+)
+
+return {
+  total,
+  titles,
+  books,
+  // The same selection as a query expression.
+  available: query "//div[@class='book'][.//dd[contains(@class, 'available')]]/h2/text()" in page using xpath,
+  // Last book by document position.
+  last: web::html::xpath(page, "string((//div[@class='book'])[last()]/h2)")
+}

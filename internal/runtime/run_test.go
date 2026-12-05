@@ -21,7 +21,7 @@ func TestRunReportsEncodingAndCleanupFailures(t *testing.T) {
 	sessionErr := errors.New("session cleanup failed")
 	planErr := errors.New("plan cleanup failed")
 	var steps []string
-	engine, err := New(t.TempDir(), io.Discard,
+	host, err := New(t.TempDir(), io.Discard, Config{},
 		ferret.WithEncodingCodec("application/json", brokenJSON{err: encodeErr}),
 		ferret.WithSessionCloseHook(func() error {
 			steps = append(steps, "session")
@@ -35,8 +35,9 @@ func TestRunReportsEncodingAndCleanupFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	engine := host.Engine
 	t.Cleanup(func() {
-		if err := engine.Close(); err != nil {
+		if err := host.Close(); err != nil {
 			t.Error(err)
 		}
 	})
@@ -88,16 +89,21 @@ func (codec brokenJSON) EncodeWith() encoding.EncoderConfigurer {
 
 func openEngine(t *testing.T, root string, options ...ferret.Option) *ferret.Engine {
 	t.Helper()
-	engine, err := New(root, io.Discard, options...)
+	return openHost(t, root, Config{}, options...).Engine
+}
+
+func openHost(t *testing.T, root string, config Config, options ...ferret.Option) *Host {
+	t.Helper()
+	host, err := New(root, io.Discard, config, options...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := engine.Close(); err != nil {
+		if err := host.Close(); err != nil {
 			t.Error(err)
 		}
 	})
-	return engine
+	return host
 }
 
 func writeQuery(t *testing.T, dir, text string) string {

@@ -1,0 +1,64 @@
+// Collect a page's links, resolve them against <base href>, normalize them
+// for comparison, drop tracking parameters and deduplicate.
+let doc = web::html::open(@base + "/links.html")
+let host = lower(regex_find(@base, "^https?://([^/]+)").groups[0])
+
+// Non-web links are classified and left out of the crawl list.
+func kind(href) {
+  let value = lower(href ?? "")
+  return href == none ? "missing"
+    : (href == "" ? "empty"
+    : (starts_with(value, "#") ? "fragment"
+    : (starts_with(value, "mailto:") ? "email"
+    : (starts_with(value, "tel:") ? "phone"
+    : (starts_with(value, "javascript:") ? "script" : "web")))))
+}
+
+// Lowercase the scheme and host, and drop the fragment and utm_* parameters.
+// Paths keep their case and trailing slash: /shop and /shop/ can differ.
+func normalize(url) {
+  let parts = regex_find(url, "^([a-zA-Z]+)://([^/?#]+)([^?#]*)(\\?[^#]*)?").groups
+  let path = parts[2] == "" ? "/" : parts[2]
+  let params = parts[3] == none || parts[3] == "" ? [] : split(substring(parts[3], 1), "&")
+  let kept = params[* filter !starts_with(., "utm_")]
+  return {
+    url: lower(parts[0]) + "://" + lower(parts[1])
+      + path
+      + (collections::count(kept) == 0 ? "" : "?" + join(kept, "&")),
+    host: lower(parts[1])
+  }
+}
+
+// resolve_url honours <base href>. The CSSX :absUrl() and :url() operations
+// do not yet (MontFerret/contrib#167).
+let anchors = (
+  for anchor in query "a" in doc using css
+    let raw = anchor.attributes.href
+    let href = raw == none ? none : trim(raw)
+    let type = kind(href)
+    let normalized = type == "web" ? normalize(web::html::resolve_url(doc, href)) : none
+    return {
+      text: trim(anchor.innerText),
+      type,
+      url: normalized?.url,
+      internal: normalized != none && normalized.host == host,
+      nofollow: contains(anchor.attributes.rel ?? "", "nofollow")
+    }
+)
+
+let web = anchors[* filter .type == "web"]
+
+return {
+  base: web::html::base_url(doc),
+  total: collections::count(anchors),
+  byType: (
+    for anchor in anchors
+      collect type = anchor.type with count into total
+      sort type
+      return { type, total }
+  ),
+  internal: arrays::unique(web[* filter .internal return substring(.url, length(@base))]),
+  external: arrays::unique(web[* filter !.internal return .url]),
+  nofollow: web[* filter .nofollow return .text],
+  duplicates: collections::count(web) - collections::count(arrays::unique(web[*].url))
+}

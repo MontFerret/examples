@@ -1,0 +1,36 @@
+// Decide what a crawler may fetch. web::robots parses text, so the program
+// fetches robots.txt itself and chooses what a missing file means.
+// Run with --param 'paths=["/","/shop/cart.html","/private/admin.html","/drafts/preview","/drafts/notes","/shop/?session=abc"]'
+let text = to_string(io::net::http::get(@base + "/robots.txt"))
+let robots = web::robots::parse(text)
+
+let agents = ["ferret-audit", "generic-crawler", "greedy-bot"]
+
+let decisions = (
+  for path in @paths
+    return object::merge({ path }, object::from_entries((
+      for agent in agents
+        return [agent, web::robots::allows(robots, path, agent)]
+    )))
+)
+
+// match explains which rule decided. An agent without its own group falls back to *.
+let explained = [
+  web::robots::match(robots, "/drafts/preview", "generic-crawler"),
+  web::robots::match(robots, "/shop/?session=abc", "Ferret-Audit"),
+  web::robots::match(robots, "/shop/", "ferret-audit")
+]
+
+// No robots.txt means everything is allowed. The fixture answers 404 with a
+// plain-text body, so check the parsed result instead of the raw text.
+let missing = web::robots::parse(to_string(io::net::http::get(@base + "/blog/robots.txt")))
+
+return {
+  groups: robots.groups[* return { agents: .userAgents, crawlDelay: .crawlDelay, rules: collections::count(.allow) + collections::count(.disallow) }],
+  sitemaps: web::robots::sitemaps(robots)[* return substring(., length(@base))],
+  decisions,
+  explained,
+  missing: { groups: collections::count(missing.groups), allowsPrivate: web::robots::allows(missing, "/private/", "ferret-audit") },
+  // robots.txt itself is always allowed, even for an agent banned from everything.
+  robotsFileAllowed: web::robots::allows(robots, "/robots.txt", "greedy-bot")
+}

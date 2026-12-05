@@ -1,0 +1,26 @@
+// Follow an API's next links with a bounded loop.
+// Run with --param pageSize=2 --param maxPages=2 --param team=platform
+let api = net::rest::client({ baseUrl: @base, encoding: "json" })
+
+var next = "/api/users?limit=" + to_string(@pageSize) + (@team == "" ? "" : "&team=" + @team)
+var requests = 0
+
+// Two exits: the API has no next page, or the page budget is spent.
+let pages = (
+  for while next != none && requests < @maxPages
+    let page = query one next in api
+    requests += 1
+    next = page.next
+    return { page: page.page, of: page.pages, ids: page.items[*].id }
+)
+
+let users = arrays::flatten(pages[*].ids)
+
+return {
+  pages,
+  users,
+  requests,
+  complete: next == none,
+  // A caller can resume from here on the next run.
+  resumeFrom: next
+}

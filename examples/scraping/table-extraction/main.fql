@@ -1,0 +1,62 @@
+// Convert HTML tables into records. Header cells become keys, short rows are
+// padded with none, and text values are parsed into numbers.
+let doc = web::html::open(@base + "/shop/specs.html")
+
+// Lowercase camelCase keys: "Refresh rate" becomes "refreshRate".
+func key(label) {
+  let words = (
+    for word, index in split(lower(trim(label)), " ")
+      return index == 0 ? word : upper(left(word, 1)) + substring(word, 1)
+  )
+  return join(words, "")
+}
+
+// A generic reader: headers come from <thead>, or from the first row when
+// the table has none.
+func readTable(table) {
+  let headed = query exists "thead" in table using css
+  // A query payload is a literal, variable or call, so pick the selectors first.
+  let headerSelector = headed ? "thead th" : "tr:first-child th"
+  let rowSelector = headed ? "tbody tr" : "tr:not(:first-child)"
+  let headers = (query headerSelector in table using css)[* return key(.innerText)]
+  let rows = query rowSelector in table using css
+  return (
+    for row in rows
+      let cells = query "td >> :text() >> :normalize()" in row using css
+      return object::from_entries((
+        for header, index in headers
+          let cell = cells[index]
+          return [header, cell == none || cell == "" ? none : cell]
+      ))
+  )
+}
+
+func number(text) => text == none ? none : to_float(regex_replace(text, "[^0-9.]", ""))
+
+let monitors = (
+  for row in readTable(query one "#monitors" in doc using css)
+    let pixels = row.resolution == none ? none : split(row.resolution, " × ")
+    return {
+      model: row.model,
+      sizeInches: number(row.size),
+      width: pixels == none ? none : to_int(pixels[0]),
+      height: pixels == none ? none : to_int(pixels[1]),
+      refreshHz: number(row.refreshRate),
+      price: number(row.price)
+    }
+)
+
+let contents = readTable(query one "#contents-table" in doc using css)
+
+return {
+  caption: query one "#monitors caption >> :text()" in doc using css,
+  monitors,
+  incomplete: monitors[* filter .price == none || .refreshHz == none return .model],
+  bestValue: arrays::first((
+    for monitor in monitors
+      filter monitor.price != none
+      sort monitor.price / (monitor.width * monitor.height)
+      return monitor.model
+  )),
+  inTheBox: contents[* return { item: .item, quantity: to_int(.quantity) }]
+}

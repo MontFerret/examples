@@ -1,0 +1,38 @@
+// A reusable REST client: configure the base URL, headers and encoding once,
+// then ask it for resources with query expressions.
+let api = net::rest::client({
+  baseUrl: @base,
+  encoding: "json",
+  headers: { "X-Client": "ferret-examples" }
+})
+
+// A plain query returns a list. An array body yields one item per element.
+let products = query "/api/products" in api
+
+// The other cardinalities shape the answer: one value, a count, a boolean.
+let first = query one "/api/users/1" in api
+let productCount = query count "/api/products" in api
+let hasOrders = query exists "/api/users/1/orders" in api
+// An empty array body is an empty result, so exists is false.
+let farIdHasOrders = query exists "/api/users/6/orders" in api
+
+// The shortcut api[~ "..."] is the same as a plain query without with/options.
+let ada = api[~ "/api/users/1"]
+
+// response: "full" adds the status and headers to the decoded body.
+let full = query one "/api/headers" in api options { response: "full" }
+
+return {
+  productNames: products[* return .name],
+  first: first.name,
+  productCount,
+  hasOrders,
+  farIdHasOrders,
+  shortcut: ada[0].email,
+  full: {
+    ok: full.ok,
+    status: full.status,
+    contentType: full.headers["content-type"],
+    sentHeaders: full.body.headers
+  }
+}

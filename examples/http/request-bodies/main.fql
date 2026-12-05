@@ -1,0 +1,53 @@
+// Send request bodies as JSON, form data and plain text. The fixture echoes
+// what it decoded, so each result shows how the body arrived.
+let api = net::rest::client({ baseUrl: @base, encoding: "json" })
+
+let created = query one "/api/echo" in api with {
+  method: "POST",
+  body: { name: "Ada", tags: ["admin", "research"] }
+}
+
+let updated = query one "/api/echo" in api with {
+  method: "PUT",
+  query: { version: 2 },
+  body: { name: "Ada Lovelace" }
+}
+
+// A client with requestEncoding "form" sends application/x-www-form-urlencoded.
+let forms = net::rest::client({ baseUrl: @base, requestEncoding: "form", responseEncoding: "json" })
+let submitted = query one "/api/echo" in forms with {
+  method: "POST",
+  body: { email: "ada@example.test", topics: ["queries", "scraping"] }
+}
+
+// The standard library encodes a non-binary body as JSON.
+let lowLevel = encoding::json_parse(to_string(io::net::http::post({
+  url: @base + "/api/echo",
+  body: { source: "io::net::http" }
+})))
+
+// A binary body is sent as-is with the headers you choose.
+let text = encoding::json_parse(to_string(io::net::http::post({
+  url: @base + "/api/echo",
+  headers: { "Content-Type": "text/plain" },
+  body: to_binary("plain text body")
+})))
+
+// Create an order. The response status distinguishes success from validation errors.
+let shop = net::rest::client({ baseUrl: @base, encoding: "json", errorMode: "response", response: "full" })
+func placeOrder(order) => query one "/api/orders" in shop with { method: "POST", body: order }
+
+let accepted = placeOrder({ userId: 2, lines: [{ sku: "KB-01", quantity: 2 }] })
+let rejected = placeOrder({ userId: 9, lines: [{ sku: "ZZ-99", quantity: 0 }] })
+
+return {
+  json: { method: created.method, contentType: created.contentType, body: created.json },
+  put: { method: updated.method, query: updated.query, body: updated.json },
+  form: { contentType: submitted.contentType, fields: submitted.form },
+  lowLevel: { contentType: lowLevel.contentType, body: lowLevel.json },
+  text: { contentType: text.contentType, body: text.text },
+  orders: [
+    { status: accepted.status, id: accepted.body.id, total: accepted.body.total },
+    { status: rejected.status, problems: rejected.body.problems }
+  ]
+}

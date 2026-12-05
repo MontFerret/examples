@@ -1,0 +1,51 @@
+// Turn failures into data instead of aborting the whole program.
+let api = net::rest::client({ baseUrl: @base, encoding: "json" })
+
+// 1. on error return: a fallback value for one expression.
+let missingUser = query one "/api/users/99" in api on error return none
+
+// 2. Postfix ?: shorthand for "none on error".
+let brokenJson = (query one "/api/malformed" in api)?
+
+// 3. errorMode "response": HTTP failures become ordinary values you can inspect.
+let inspect = net::rest::client({ baseUrl: @base, encoding: "json", errorMode: "response", response: "full" })
+
+func probe(path) {
+  let res = query one path in inspect
+  return {
+    path,
+    ok: res.ok,
+    status: res.status,
+    // Error bodies follow one shape here; anything else is reported as-is.
+    error: res.ok ? none : (res.body.error ?? res.body)
+  }
+}
+
+let checks = [
+  probe("/api/users/1"),
+  probe("/api/users/99"),
+  probe("/api/status/422"),
+  probe("/api/status/500"),
+  probe("/api/users?page=0")
+]
+
+// 4. Empty results are not errors: query returns an empty list.
+let nobody = (query one "/api/users" in api with { query: { role: "astronaut" } }).items
+
+// 5. Collect structured failures for several requests, then keep going.
+let lookups = (
+  for id in [1, 42, 3]
+    let user = query one ("/api/users/" + to_string(id)) in api on error return none
+    return user == none
+      ? { id, found: false }
+      : { id, found: true, name: user.name }
+)
+
+return {
+  missingUser,
+  brokenJson,
+  checks,
+  nobody,
+  lookups,
+  failed: lookups[* filter !.found return .id]
+}

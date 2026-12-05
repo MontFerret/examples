@@ -1,0 +1,121 @@
+// Audit a website the way a polite crawler would: read robots.txt, discover
+// pages through the sitemap, fetch only what the rules allow, check titles,
+// headings and metadata, and verify internal links.
+// Run with --param agent=ferret-audit --param maxPages=11 --param maxLinks=40
+func path(url) => substring(url, length(@base))
+
+let robots = web::robots::parse(to_string(io::net::http::get(@base + "/robots.txt")))
+func allowed(target) => web::robots::allows(robots, target, @agent)
+
+// Discovery streams the sitemap tree and stops after maxPages permitted pages.
+// Disallowed entries are recorded but never requested.
+var visited = []
+let kept = (
+  for entry in web::sitemap::stream(@base + "/sitemap.xml")
+    let target = path(entry.loc)
+    let permitted = allowed(target)
+    let position = collections::count(visited)
+    visited = arrays::concat(visited, [{ target, permitted, position }])
+    filter permitted
+    limit @maxPages
+    return { target, position }
+)
+
+// limit currently reads past its last item before stopping, which runs the
+// statements above up to the next permitted entry (MontFerret/ferret#1169). Entries
+// after the last kept page are ignored so the report matches the budget.
+// When the budget was not reached, the sitemap ran out and nothing was read past it.
+let complete = collections::count(kept) < @maxPages
+let lastPosition = complete ? collections::count(visited) : arrays::last(kept).position
+let skipped = visited[* filter !.permitted && .position < lastPosition return .target]
+let discovered = kept[*].target
+
+func inspect(target, page) {
+  let title = trim(page.title ?? "")
+  let description = (query one 'meta[name="description"]' in page using css)?.attributes.content
+  let canonical = (query one 'link[rel="canonical"]' in page using css)?.attributes.href
+  let robotsMeta = (query one 'meta[name="robots"]' in page using css)?.attributes.content
+  let h1 = (query "h1" in page using css)[* return trim(.innerText)]
+  let h2 = (query "h2" in page using css)[* return trim(.innerText)]
+
+  // Internal links, without fragments, resolved against the page address.
+  let links = (
+    for href in query 'a >> :attr("href") >> :compact()' in page using css
+      let url = web::html::resolve_url(page, trim(href))
+      filter starts_with(url, @base + "/")
+      return split(split(path(url), "#")[0], "?")[0]
+  )
+
+  let issues = [
+    title == "" ? "missing title" : none,
+    length(title) > 60 ? "title longer than 60 characters" : none,
+    description == none ? "missing meta description" : (trim(description) == "" ? "empty meta description" : none),
+    collections::count(h1) == 0 ? "missing h1" : none,
+    collections::count(h1) > 1 ? "multiple h1" : none,
+    collections::count(h2) != collections::count(arrays::unique(h2)) ? "duplicate h2" : none,
+    canonical != none && canonical != @base + target ? "canonical points elsewhere" : none,
+    contains(robotsMeta ?? "", "noindex") ? "noindex page listed in sitemap" : none
+  ]
+
+  return {
+    path: target,
+    status: page.response.statusCode,
+    title,
+    h1: arrays::first(h1),
+    issues: issues[* filter . != none],
+    links: arrays::unique(links)
+  }
+}
+
+func checkPage(target) {
+  let page = web::html::open(@base + target) on error return none
+  return page == none
+    ? { path: target, status: "unreachable", title: none, h1: none, issues: ["page could not be loaded"], links: [] }
+    : inspect(target, page)
+}
+
+let pages = discovered[* return checkPage(.)]
+
+// Link check: every internal link not already audited, robots rules applied,
+// at most maxLinks requests. The REST client reports the status without failing.
+let http = net::rest::client({ baseUrl: @base, errorMode: "response", response: "full", responseEncoding: "text" })
+let audited = pages[*].path
+let candidates = arrays::sorted(arrays::unique(arrays::flatten(pages[*].links)))
+// arrays::contains instead of ". in audited": inside [* ...], ". in" is read as a
+// property named "in" (MontFerret/ferret#1160).
+let unchecked = candidates[* filter !arrays::contains(audited, .)]
+
+let linkResults = (
+  for target in unchecked
+    filter allowed(target)
+    limit @maxLinks
+    return { path: target, status: (query one target in http).status }
+)
+
+let brokenLinks = (
+  for result in linkResults
+    filter result.status >= 400
+    return {
+      path: result.path,
+      status: result.status,
+      foundOn: pages[* filter result.path in .links return .path]
+    }
+)
+
+let brokenPages = pages[* filter .status == "unreachable" return .path]
+
+return {
+  agent: @agent,
+  summary: {
+    audited: collections::count(pages),
+    healthy: collections::count(pages[* filter collections::count(.issues) == 0]),
+    withIssues: collections::count(pages[* filter collections::count(.issues) > 0]),
+    unreachable: collections::count(brokenPages),
+    linksChecked: collections::count(linkResults),
+    brokenLinks: collections::count(brokenLinks)
+  },
+  skippedByRobots: skipped,
+  pages: pages[* return { path: .path, status: .status, title: .title, issues: .issues }],
+  linksNotChecked: unchecked[* filter !allowed(.)],
+  brokenLinks
+}

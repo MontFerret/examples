@@ -1,0 +1,36 @@
+// Parse an HTML file that sits beside this script. No network is involved:
+// web::html::parse builds a document from a string with the default driver.
+let page = web::html::parse(to_string(io::fs::read("recipe.html")))
+
+let recipe = web::html::element(page, "article.recipe")
+
+// Unclosed <li> and <p> tags are repaired by the HTML5 parser.
+let ingredients = (
+  for item in web::html::elements(recipe, "ul.ingredients li")
+    let attrs = item.attributes
+    return {
+      name: trim(item.innerText),
+      // Optional attributes are none when absent.
+      quantity: attrs["data-qty"] == none ? none : to_float(attrs["data-qty"]),
+      unit: attrs["data-unit"]
+    }
+)
+
+// A missing element is none, not an error.
+let nutrition = web::html::element(page, ".nutrition")
+
+return {
+  title: page.title,
+  // Parsed documents have no address.
+  url: page.url,
+  description: web::html::attr_get(web::html::element(page, "meta[name=description]"), "content").content,
+  servings: to_int(recipe.attributes["data-servings"]),
+  outline: (
+    for heading in web::html::elements(recipe, "h1, h2, h3")
+      return { level: to_int(substring(heading.nodeName, 1)), text: heading.innerText }
+  ),
+  ingredients,
+  steps: web::html::elements(recipe, "ol.steps li")[* return trim(.innerText)],
+  hasNutrition: nutrition != none,
+  tip: trim(web::html::inner_text(recipe, "h3 + p"))
+}

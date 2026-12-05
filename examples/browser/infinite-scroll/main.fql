@@ -1,0 +1,50 @@
+// Load an infinite feed by scrolling, with a hard cap on scroll rounds.
+// Pages overlap, so posts are deduplicated by id at the end.
+// Run with --param maxScrolls=10
+let page = web::html::open(@base + "/app/feed.html", { driver: "cdp" })
+
+func feedState() {
+  let feed = query one "#feed" in page using css
+  return { page: to_int(feed.attributes["data-page"]), more: feed.attributes["data-more"] == "true" }
+}
+
+// The first page loads on its own.
+web::html::wait_attr(page, "#feed", "data-page", "1", 5000)
+
+var state = feedState()
+var scrolls = 0
+
+let rounds = (
+  for while state.more && scrolls < @maxScrolls
+    let before = state.page
+    web::html::scroll_bottom(page)
+    scrolls += 1
+    // Wait for the next page number instead of sleeping. waitfor value treats
+    // false as an answer, so the condition yields none until it holds.
+    waitfor value (feedState().page > before ? true : none)
+      timeout 5s
+      every 50ms
+    state = feedState()
+    return { scroll: scrolls, page: state.page, posts: query count "article.post" in page using css }
+)
+
+let posts = (query "article.post" in page using css)[* return { id: .attributes["data-id"], title: .innerText }]
+
+// Posts that appeared on two pages.
+let repeated = (
+  for id in posts[*].id
+    collect key = id with count into seen
+    filter seen > 1
+    sort key
+    return key
+)
+
+return {
+  rounds,
+  exhausted: !state.more,
+  endShown: (query one "#end" in page using css).attributes.hidden == none,
+  rendered: collections::count(posts),
+  unique: collections::count(arrays::unique(posts[*].id)),
+  repeated,
+  titles: arrays::unique(posts[*].title)
+}

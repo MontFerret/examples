@@ -1,0 +1,18 @@
+# Crawler rules for the Ferret Supply fixture site.
+User-agent: *
+Disallow: /private/
+Disallow: /drafts/
+Allow: /drafts/preview$
+Crawl-delay: 2
+
+User-agent: ferret-audit
+Disallow: /private/
+Disallow: /drafts/
+Disallow: /shop/cart.html
+Disallow: /*?session=
+
+User-agent: greedy-bot
+Disallow: /
+
+Sitemap: {{origin}}/sitemap.xml
+Sitemap: {{origin}}/sitemaps/news.xml

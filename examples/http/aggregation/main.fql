@@ -1,0 +1,53 @@
+// Combine related endpoints into one report: users, their orders, and the
+// product catalog. Cancelled orders do not count toward revenue.
+let api = net::rest::client({ baseUrl: @base, encoding: "json" })
+
+let users = (query one "/api/users" in api with { query: { limit: 50 } }).items
+let prices = object::from_entries((query "/api/products" in api)[* return [.sku, .price]])
+
+// One request per user. Each result keeps the user it belongs to.
+let orders = (
+  for user in users
+    let path = "/api/users/" + to_string(user.id) + "/orders"
+    for order in query path in api
+      filter order.status != "cancelled"
+      return {
+        team: user.team,
+        user: user.name,
+        id: order.id,
+        total: math::sum(order.lines[* return .quantity * .unitPrice]),
+        // Flag lines whose agreed price differs from today's catalog price.
+        repriced: order.lines[* filter prices[.sku] != .unitPrice return .sku]
+      }
+)
+
+func round2(number) => math::round(number * 100) / 100
+
+// Read every total from orders before grouping it: a grouped collect currently
+// overwrites the let it iterates (MontFerret/ferret#1155, fixed on Core main).
+let totals = {
+  usersWithoutOrders: arrays::sorted(arrays::difference(users[*].name, orders[*].user)),
+  revenue: round2(math::sum(orders[*].total)),
+  repriced: arrays::flatten(orders[*].repriced)
+}
+
+let teams = (
+  for order in orders
+    collect team = order.team into teamOrders = order
+    let revenue = round2(math::sum(teamOrders[*].total))
+    sort revenue desc
+    return {
+      team,
+      orders: collections::count(teamOrders),
+      revenue,
+      customers: arrays::sorted(arrays::unique(teamOrders[*].user))
+    }
+)
+
+return {
+  users: collections::count(users),
+  usersWithoutOrders: totals.usersWithoutOrders,
+  teams,
+  revenue: totals.revenue,
+  repriced: totals.repriced
+}
