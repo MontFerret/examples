@@ -1,0 +1,43 @@
+// Create, read, update and delete rows, and read the execution metadata that
+// sql_exec reports for each statement.
+let db = db::sqlite::open({ memory: true })
+
+let schema = query one `
+  create table tasks (
+    id integer primary key,
+    title text not null,
+    status text not null default 'open',
+    priority integer not null
+  )
+` in db using sql_exec
+
+func insertTask(title, priority) =>
+  query one `insert into tasks (title, priority) values (?, ?)` in db using sql_exec with { params: [title, priority] }
+
+let created = [
+  insertTask("Write the report", 2),
+  insertTask("Book the venue", 1),
+  insertTask("Order catering", 3),
+  insertTask("Send invitations", 1)
+]
+
+// lastInsertId is reported for insert and replace statements only.
+let updated = query one `update tasks set status = 'done' where priority = ?` in db using sql_exec with { params: [1] }
+let renamed = query one `update tasks set title = ? where id = ?` in db using sql_exec with { params: ["Order vegetarian catering", 3] }
+let deleted = query one `delete from tasks where status = ?` in db using sql_exec with { params: ["done"] }
+let noMatch = query one `delete from tasks where id = ?` in db using sql_exec with { params: [99] }
+
+// sql_exec never scans rows, even with returning. Use sql to read them.
+let removed = query `delete from tasks where priority > ? returning id, title` in db using sql with { params: [2] }
+
+let remaining = query `select id, title, status, priority from tasks order by id` in db using sql
+
+return {
+  created: created[*].lastInsertId,
+  updated: updated,
+  renamed: renamed.rowsAffected,
+  deleted: deleted.rowsAffected,
+  noMatch: noMatch.rowsAffected,
+  removed: removed,
+  remaining: remaining
+}

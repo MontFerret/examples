@@ -1,0 +1,6 @@
+[
+  { "sku": "BEAN-1KG", "name": "Coffee beans 1 kg", "priceCents": 2400, "stock": 10 },
+  { "sku": "GRINDER", "name": "Burr grinder", "priceCents": 8900, "stock": 2 },
+  { "sku": "FILTER-100", "name": "Paper filters (100)", "priceCents": 450, "stock": 50 },
+  { "sku": "KETTLE", "name": "Gooseneck kettle", "priceCents": 5900, "stock": 0 }
+]

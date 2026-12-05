@@ -27,3 +27,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: make verify-browser
+
+  # Runs the PostgreSQL and Redis examples, showcases and lifecycle tests
+  # against pinned, disposable servers. The job fails when a server is
+  # unavailable; database tests never skip.
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: make verify-database

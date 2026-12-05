@@ -1,0 +1,56 @@
+// Record events in a Redis stream and process a bounded slice of them. The
+// example appends with explicit ids and reads with xrange and count; it does
+// not consume the stream continuously. Run with --enable-redis and
+// --param redis=... --param prefix=demo.
+let redis = db::redis::open({ url: @redis })
+let stream = @prefix + ":events"
+let reset = query one "del $stream" in redis using redis_exec with { stream }
+
+let events = [
+  { id: "1700000000000-0", user: "ada", kind: "login", detail: "web" },
+  { id: "1700000005000-0", user: "ada", kind: "purchase", detail: "order 42" },
+  { id: "1700000007000-0", user: "grace", kind: "login", detail: "mobile" },
+  { id: "1700000009000-0", user: "ada", kind: "logout", detail: "" },
+  { id: "1700000012000-0", user: "grace", kind: "purchase", detail: "order 43 — €19.99" }
+]
+
+// Each field and value is a separate argument, so an empty detail stays an
+// empty field.
+let appended = (
+  for e in events
+    return query one "xadd $stream maxlen 100 $id user $user kind $kind detail $detail"
+      in redis using redis_exec with { stream, id: e.id, user: e.user, kind: e.kind, detail: e.detail }
+)
+
+// An id at or below the last one is rejected by Redis.
+let outOfOrder = query one "xadd $stream 1-1 user x" in redis using redis_exec with { stream } on error return "id must increase"
+
+// xrange returns [id, [field, value, ...]] entries. Turn them into objects.
+func toEvent(entry) {
+  let fields = entry[1]
+  let last = to_int(length(fields) / 2) - 1
+  let pairs = (for i in 0..last return [fields[i * 2], fields[i * 2 + 1]])
+  return object::merge({ id: entry[0] }, object::from_entries(pairs))
+}
+
+let firstPage = (for entry in (query "xrange $stream - + count 3" in redis using redis with { stream }) return toEvent(entry))
+// Exclusive start: continue after the last id of the previous page.
+let nextPage = (for entry in (query "xrange $stream $after + count 3" in redis using redis with { stream, after: "(" + arrays::last(firstPage).id }) return toEvent(entry))
+let all = arrays::flatten([firstPage, nextPage])
+
+return {
+  appended,
+  outOfOrder,
+  length: query one "xlen $stream" in redis using redis with { stream },
+  pages: [length(firstPage), length(nextPage)],
+  byUser: (
+    // all[*] groups a copy. Core alpha.64 overwrites a let that a grouped
+    // collect iterates (ferret#1155).
+    for e in all[*]
+      collect user = e.user into kinds = e.kind
+      sort user
+      return { user, kinds }
+  ),
+  purchases: all[* filter .kind == "purchase" return { user: .user, detail: .detail }],
+  emptyDetail: all[* filter .detail == "" return .id]
+}

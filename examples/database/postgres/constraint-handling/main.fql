@@ -1,0 +1,54 @@
+// Handle unique and foreign-key violations, and see how PostgreSQL treats a
+// transaction after one of its statements fails.
+let db = db::postgres::open({ uri: @postgres })
+let setup = [
+  query one `drop schema if exists ex_constraints cascade` in db using sql_exec,
+  query one `create schema ex_constraints` in db using sql_exec,
+  query one `create table ex_constraints.users (id int primary key, email text not null unique)` in db using sql_exec,
+  query one `create table ex_constraints.posts (id int primary key, author int not null references ex_constraints.users, title text not null)` in db using sql_exec,
+  query one `insert into ex_constraints.users values (1, 'ada@example.com')` in db using sql_exec
+]
+
+// Outside a transaction each statement commits or fails on its own.
+let standalone = {
+  duplicateEmail: query one `insert into ex_constraints.users values (2, 'ada@example.com')` in db using sql_exec on error return "unique violation",
+  missingAuthor: query one `insert into ex_constraints.posts values (1, 99, 'Orphan')` in db using sql_exec on error return "foreign key violation",
+  // Let SQL decide instead of failing: on conflict skips the duplicate.
+  skipped: (query one `insert into ex_constraints.users values (3, 'ada@example.com') on conflict (email) do nothing` in db using sql_exec).rowsAffected
+}
+
+// 1. After a failed statement PostgreSQL aborts the whole transaction.
+// Catching the error in FQL does not make the transaction usable again, and
+// commit cannot keep earlier work: only rollback ends it cleanly.
+func abortedTransaction() {
+  let tx = db::postgres::begin(db)
+  let first = query one `insert into ex_constraints.users values (10, 'grace@example.com')` in tx using sql_exec
+  let failed = query one `insert into ex_constraints.users values (11, 'ada@example.com')` in tx using sql_exec on error return "unique violation"
+  let next = query one `insert into ex_constraints.users values (12, 'alan@example.com')` in tx using sql_exec on error return "transaction is aborted"
+  let rolledBack = db::postgres::rollback(tx)
+  return { first: first.rowsAffected, failed, next, rolledBack }
+}
+
+// 2. A savepoint marks a point to return to. Rolling back to it discards
+// only the failed statement, so the transaction can continue and commit.
+func savepointRecovery() {
+  let tx = db::postgres::begin(db)
+  let first = query one `insert into ex_constraints.users values (20, 'grace@example.com')` in tx using sql_exec
+  let mark = query one `savepoint before_post` in tx using sql_exec
+  let failed = query one `insert into ex_constraints.posts values (1, 99, 'Orphan')` in tx using sql_exec on error return "foreign key violation"
+  let restored = query one `rollback to savepoint before_post` in tx using sql_exec
+  let post = query one `insert into ex_constraints.posts values (1, 20, 'Notes on the engine')` in tx using sql_exec
+  let committed = db::postgres::commit(tx)
+  return { failed, post: post.rowsAffected, committed }
+}
+
+let aborted = abortedTransaction()
+let recovered = savepointRecovery()
+
+return {
+  standalone,
+  aborted,
+  recovered,
+  users: (query `select id, email from ex_constraints.users order by id` in db using sql),
+  posts: (query `select id, author, title from ex_constraints.posts order by id` in db using sql)
+}

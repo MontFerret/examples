@@ -1,0 +1,119 @@
+// Synchronize customers from two local exports into PostgreSQL.
+//
+// 1. Load billing.csv and signups.json from the batch directory into an
+//    in-memory SQLite staging database.
+// 2. Normalize and merge the records with SQL (SQLite).
+// 3. Validate them in FQL.
+// 4. Compare them with the destination table (PostgreSQL) and classify each
+//    one as new, modified or unchanged.
+// 5. Apply the changes in one PostgreSQL transaction and record the run.
+//
+// Run with --enable-postgres --param postgres=<url> --param batch=day1.
+// Running the same batch again changes nothing.
+
+// Stage: an in-memory SQLite database lives only for this run.
+let staging = db::sqlite::open({ memory: true })
+let staged = [
+  query one `create table raw (source text not null, line integer not null, email text, name text, country text, plan text)` in staging using sql_exec
+]
+
+let billing = csv::decode(to_string(io::fs::read(@batch + "/billing.csv")))
+let signups = encoding::json_parse(to_string(io::fs::read(@batch + "/signups.json")))
+let rows = arrays::flatten([
+  (for r, i in billing return ["billing", i + 2, r.email, r.name, r.country, r.plan]),
+  (for r, i in signups return ["signups", i + 1, r.email, r.name, r.country, r.plan])
+])
+let loaded = (for row in rows return (query one `insert into raw values (?, ?, ?, ?, ?, ?)` in staging using sql_exec with { params: row }).rowsAffected)
+
+// SQL normalizes text and keeps one record per email. Billing wins over a
+// signup for the same customer, because billing is the system of record.
+let candidates = query `
+  select email, name, country, plan, source, line from (
+    select lower(trim(email)) as email, trim(name) as name, upper(trim(country)) as country,
+           lower(trim(plan)) as plan, source, line,
+           row_number() over (partition by lower(trim(email)) order by case source when 'billing' then 0 else 1 end, line) as rank
+    from raw
+  ) where rank = 1
+  order by email
+` in staging using sql
+let closedStaging = db::sqlite::close(staging)
+
+// Validate: every rule that fails is reported with the record's origin.
+let plans = ["free", "pro", "team", "enterprise"]
+let checked = (
+  for c in candidates
+    let problems = [
+      c.email == "" ? "email is required" : none,
+      c.email != "" and not (c.email =~ "^[^@ ]+@[^@ ]+[.][^@ ]+$") ? "email is malformed" : none,
+      c.name == "" ? "name is required" : none,
+      length(c.country) != 2 ? "country must be a 2-letter code" : none,
+      not (c.plan in plans) ? "unknown plan" : none
+    ][* filter . != none]
+    return { record: c, problems }
+)
+let valid = checked[* filter length(.problems) == 0 return .record]
+let rejected = checked[* filter length(.problems) > 0 return { source: .record.source, line: .record.line, problems: .problems }]
+
+// Destination: the schema is created on the first run and kept afterwards.
+let pg = db::postgres::open({ uri: @postgres })
+let schema = [
+  query one `create schema if not exists showcase_sync` in pg using sql_exec,
+  query one `create table if not exists showcase_sync.customers (email text primary key, name text not null, country char(2) not null, plan text not null, revision int not null default 1)` in pg using sql_exec,
+  query one `create table if not exists showcase_sync.runs (id bigint generated always as identity primary key, batch text not null, inserted int not null, updated int not null)` in pg using sql_exec
+]
+
+let existing = query `select email, name, country, plan from showcase_sync.customers order by email` in pg using sql
+let changes = (
+  for c in valid
+    let current = arrays::first(existing[* filter .email == c.email])
+    let action = current == none
+      ? "new"
+      : (current.name != c.name or current.country != c.country or current.plan != c.plan ? "modified" : "unchanged")
+    let fields = current == none ? [] : (
+      for field in ["name", "country", "plan"]
+        filter current[field] != c[field]
+        return { field: field, from: current[field], to: c[field] }
+    )
+    return { email: c.email, action, fields, record: c }
+)
+
+// Apply new and modified records in one transaction. The upsert's where
+// clause makes a replay harmless even if another writer got there first.
+func apply(pending) {
+  let tx = db::postgres::begin(pg)
+  let written = (
+    for change in pending
+      let r = change.record
+      return (query one `
+        insert into showcase_sync.customers (email, name, country, plan) values ($1, $2, $3, $4)
+        on conflict (email) do update
+          set name = excluded.name, country = excluded.country, plan = excluded.plan,
+              revision = showcase_sync.customers.revision + 1
+          where (showcase_sync.customers.name, showcase_sync.customers.country, showcase_sync.customers.plan)
+                is distinct from (excluded.name, excluded.country, excluded.plan)
+      ` in tx using sql_exec with { params: [r.email, r.name, r.country, r.plan] }).rowsAffected
+  )
+  let run = query one `insert into showcase_sync.runs (batch, inserted, updated) values ($1, $2, $3) returning id`
+    in tx using sql with { params: [@batch, length(pending[* filter .action == "new"]), length(pending[* filter .action == "modified"])] }
+  let committed = db::postgres::commit(tx)
+  return { rowsWritten: sum(written), run: run.id }
+}
+
+let pending = changes[* filter .action != "unchanged"]
+let applied = length(pending) > 0 ? apply(pending) : { rowsWritten: 0, run: none }
+
+return {
+  batch: @batch,
+  staged: sum(loaded),
+  candidates: length(candidates),
+  summary: {
+    new: length(changes[* filter .action == "new"]),
+    modified: length(changes[* filter .action == "modified"]),
+    unchanged: length(changes[* filter .action == "unchanged"]),
+    rejected: length(rejected)
+  },
+  changes: pending[* return { email: .email, action: .action, fields: .fields }],
+  rejected,
+  applied,
+  destinationCount: (query one `select count(*) as n from showcase_sync.customers` in pg using sql).n
+}

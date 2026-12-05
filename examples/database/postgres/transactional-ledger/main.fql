@@ -1,0 +1,57 @@
+// Move money between accounts with double-entry bookkeeping. Each transfer
+// runs in its own transaction: both entries and both balance updates commit
+// together or not at all. Pass --param 'transfers=[...]'.
+let db = db::postgres::open({ uri: @postgres })
+let setup = [
+  query one `drop schema if exists ex_ledger cascade` in db using sql_exec,
+  query one `create schema ex_ledger` in db using sql_exec,
+  query one `create table ex_ledger.accounts (id text primary key, balance_cents bigint not null check (balance_cents >= 0))` in db using sql_exec,
+  query one `create table ex_ledger.entries (id bigint generated always as identity primary key, transfer text not null, account text not null references ex_ledger.accounts, delta_cents bigint not null)` in db using sql_exec,
+  query one `insert into ex_ledger.accounts values ('cash', 50000), ('savings', 120000), ('rent', 0)` in db using sql_exec
+]
+
+func transfer(item) {
+  let tx = db::postgres::begin(db)
+  // Lock both rows in a fixed order so concurrent transfers cannot deadlock.
+  let locked = query `select id, balance_cents from ex_ledger.accounts where id in ($1, $2) order by id for update`
+    in tx using sql with { params: [item.from, item.to] }
+  let source = arrays::first(locked[* filter .id == item.from])
+  let valid = length(locked) == 2 and item.cents > 0 and source.balance_cents >= item.cents
+  let applied = valid ? [
+    query one `update ex_ledger.accounts set balance_cents = balance_cents - $1 where id = $2` in tx using sql_exec with { params: [item.cents, item.from] },
+    query one `update ex_ledger.accounts set balance_cents = balance_cents + $1 where id = $2` in tx using sql_exec with { params: [item.cents, item.to] },
+    query one `insert into ex_ledger.entries (transfer, account, delta_cents) values ($1, $2, $3), ($1, $4, $5)`
+      in tx using sql_exec with { params: [item.id, item.from, -item.cents, item.to, item.cents] }
+  ] : []
+  let finished = valid ? db::postgres::commit(tx) : db::postgres::rollback(tx)
+  return {
+    id: item.id,
+    status: valid ? "committed" : "rolled back",
+    reason: valid ? none : (length(locked) != 2 ? "unknown account" : (item.cents <= 0 ? "invalid amount" : "insufficient funds"))
+  }
+}
+
+// JSON parameters arrive as floats; amounts are whole cents.
+let results = (for item in @transfers return transfer(object::merge(item, { cents: to_int(item.cents) })))
+
+// Check the invariants after every transaction has finished.
+let balances = query `select id, balance_cents from ex_ledger.accounts order by id` in db using sql
+let journal = query one `select coalesce(sum(delta_cents), 0)::bigint as net, count(*) as entries from ex_ledger.entries` in db using sql
+// sum(bigint) is numeric in PostgreSQL and would arrive as a string, so cast
+// the result back to bigint.
+let perAccount = query `
+  select a.id, (a.balance_cents - coalesce(sum(e.delta_cents), 0))::bigint as opening
+  from ex_ledger.accounts a left join ex_ledger.entries e on e.account = a.id
+  group by a.id order by a.id
+` in db using sql
+
+return {
+  results,
+  balances: balances[* return { account: .id, balance: .balance_cents / 100 }],
+  invariants: {
+    totalCents: sum(balances[*].balance_cents),
+    journalNet: journal.net,
+    entries: journal.entries,
+    openingBalancesIntact: perAccount[*].opening == [50000, 0, 120000]
+  }
+}

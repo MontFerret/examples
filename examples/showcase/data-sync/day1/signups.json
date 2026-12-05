@@ -1,0 +1,5 @@
+[
+  { "email": "margaret@example.com", "name": "Margaret Hamilton", "country": "us", "plan": "free" },
+  { "email": "grace@example.com", "name": "Grace Hopper", "country": "US", "plan": "team" },
+  { "email": "not-an-email", "name": "Broken Record", "country": "FR", "plan": "free" }
+]

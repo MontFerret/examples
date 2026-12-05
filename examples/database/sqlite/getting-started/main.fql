@@ -1,0 +1,41 @@
+// Create an in-memory SQLite database, define a table, insert rows and read
+// them back. memory: true gives this run its own private database.
+let db = db::sqlite::open({ memory: true })
+
+// sql_exec runs a statement and returns execution metadata. query one picks
+// the single metadata object out of the one-item result list.
+let created = query one `
+  create table books (
+    id integer primary key,
+    title text not null,
+    author text not null,
+    year integer not null
+  )
+` in db using sql_exec
+
+let books = [
+  { title: "The Pragmatic Programmer", author: "Hunt and Thomas", year: 1999 },
+  { title: "Structure and Interpretation of Computer Programs", author: "Abelson and Sussman", year: 1985 },
+  { title: "The Go Programming Language", author: "Donovan and Kernighan", year: 2015 }
+]
+
+// Each value travels as a bound parameter, never as SQL text.
+let inserted = (
+  for book in books
+    let result = query one `insert into books (title, author, year) values (?, ?, ?)`
+      in db using sql_exec with { params: [book.title, book.author, book.year] }
+    return result.lastInsertId
+)
+
+// sql returns one object per row, keyed by column name. Only the SQL order by
+// fixes the row order.
+let rows = query `select id, title, year from books order by year` in db using sql
+
+let closed = db::sqlite::close(db)
+
+return {
+  tableCreated: created.rowsAffected == 0,
+  insertedIds: inserted,
+  books: rows,
+  closed: closed
+}

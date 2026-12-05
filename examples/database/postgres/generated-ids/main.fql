@@ -1,0 +1,41 @@
+// Read identifiers that PostgreSQL generates. sql_exec reports how many rows
+// changed but never a last insert id; insert ... returning with the sql
+// dialect returns the generated values as rows.
+let db = db::postgres::open({ uri: @postgres })
+let reset = [
+  query one `drop schema if exists ex_generated_ids cascade` in db using sql_exec,
+  query one `create schema ex_generated_ids` in db using sql_exec,
+  query one `create sequence ex_generated_ids.ticket_codes` in db using sql_exec,
+  query one `
+    create table ex_generated_ids.tickets (
+      id bigint generated always as identity (start with 1000) primary key,
+      code text not null unique default 'T-' || lpad(nextval('ex_generated_ids.ticket_codes')::text, 4, '0'),
+      title text not null
+    )
+  ` in db using sql_exec
+]
+
+// sql_exec: lastInsertId is always none for PostgreSQL.
+let executed = query one `insert into ex_generated_ids.tickets (title) values ($1)` in db using sql_exec with { params: ["Printer jam"] }
+
+// sql with returning: the generated columns come back as a row.
+let returned = query one `insert into ex_generated_ids.tickets (title) values ($1) returning id, code` in db using sql with { params: ["VPN access"] }
+
+// One statement can insert several rows and return every generated value.
+// Parameters are scalars, so the list travels as one PostgreSQL array literal.
+let batch = query `
+  insert into ex_generated_ids.tickets (title)
+  select unnest($1::text[])
+  returning id, code, title
+` in db using sql with { params: ['{"New laptop","Desk move"}'] }
+
+// returning also reports the rows an update changed.
+let updated = query `update ex_generated_ids.tickets set title = upper(title) where id >= $1 returning id, title` in db using sql with { params: [1002] }
+
+return {
+  executed,
+  returned,
+  batch,
+  updated,
+  total: query count `select id from ex_generated_ids.tickets` in db using sql
+}

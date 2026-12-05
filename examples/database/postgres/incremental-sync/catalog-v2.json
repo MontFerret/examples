@@ -1,0 +1,6 @@
+[
+  { "sku": "KB-01", "name": "Mechanical keyboard", "priceCents": 7999, "active": true },
+  { "sku": "MS-02", "name": "Wireless mouse", "priceCents": 2995, "active": true },
+  { "sku": "CB-03", "name": "USB-C cable (2 m)", "priceCents": 899, "active": false },
+  { "sku": "HD-04", "name": "Headset", "priceCents": 4950, "active": true }
+]

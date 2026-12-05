@@ -1,0 +1,66 @@
+// Synchronize a JSON catalog into PostgreSQL. The program compares the source
+// with the table, writes only what changed, and reports each decision.
+// Running it again with the same file changes nothing. Pass
+// --param source=catalog-v1.json, then catalog-v2.json.
+let db = db::postgres::open({ uri: @postgres })
+
+// Unlike the other examples this one keeps its schema between runs.
+let setup = [
+  query one `create schema if not exists ex_sync` in db using sql_exec,
+  query one `
+    create table if not exists ex_sync.products (
+      sku text primary key,
+      name text not null,
+      price_cents int not null,
+      active boolean not null,
+      version int not null default 1,
+      updated_at timestamptz not null default now()
+    )
+  ` in db using sql_exec
+]
+
+let source = encoding::json_parse(to_string(io::fs::read(@source)))
+let current = query `select sku, name, price_cents, active from ex_sync.products order by sku` in db using sql
+
+// Change detection happens in FQL, against one snapshot of the table.
+let plan = (
+  for item in source
+    let existing = arrays::first(current[* filter .sku == item.sku])
+    let action = existing == none
+      ? "insert"
+      : (existing.name != item.name or existing.price_cents != item.priceCents or existing.active != item.active ? "update" : "unchanged")
+    sort item.sku
+    return { sku: item.sku, action: action, item: item }
+)
+
+// One upsert statement covers new and changed rows. The where clause keeps
+// it safe to re-apply: an identical row is not rewritten and not versioned.
+let applied = (
+  for step in plan
+    filter step.action != "unchanged"
+    let row = query one `
+      insert into ex_sync.products (sku, name, price_cents, active) values ($1, $2, $3, $4)
+      on conflict (sku) do update
+        set name = excluded.name, price_cents = excluded.price_cents, active = excluded.active,
+            version = ex_sync.products.version + 1, updated_at = now()
+        where (ex_sync.products.name, ex_sync.products.price_cents, ex_sync.products.active)
+              is distinct from (excluded.name, excluded.price_cents, excluded.active)
+      returning sku, version
+    ` in db using sql with { params: [step.item.sku, step.item.name, to_int(step.item.priceCents), step.item.active] }
+    return row
+)
+
+// Rows missing from the source are reported, never deleted.
+let missing = current[* filter not (.sku in source[*].sku) return .sku]
+
+return {
+  source: @source,
+  summary: {
+    inserted: length(plan[* filter .action == "insert"]),
+    updated: length(plan[* filter .action == "update"]),
+    unchanged: length(plan[* filter .action == "unchanged"])
+  },
+  changes: applied,
+  missingFromSource: missing,
+  table: (query `select sku, name, price_cents as "priceCents", active, version from ex_sync.products order by sku` in db using sql)
+}

@@ -22,6 +22,9 @@ through a single `WithModules` call:
 | `contrib/modules/web/article` | `v1.0.0-rc.19` | `web::article::` |
 | `contrib/modules/web/robots` | `v1.0.0-rc.18` | `web::robots::` |
 | `contrib/modules/web/sitemap` | `v1.0.0-rc.18` | `web::sitemap::` |
+| `contrib/modules/db/sqlite` | `v1.0.0-rc.16` | `db::sqlite::` (memory-only) |
+| `contrib/modules/db/postgres` | `v1.0.0-rc.13` | `db::postgres::` (only with `Config.Postgres`) |
+| `contrib/modules/db/redis` | `v1.0.0-rc.6` | `db::redis::` (only with `Config.Redis`) |
 
 Each constructor returns a Native module that registers its own namespaces
 during engine bootstrap. The archive, XLSX and PDF modules open files by path
@@ -67,6 +70,61 @@ drivers as `run`.
   ([MontFerret/contrib#163](https://github.com/MontFerret/contrib/issues/163)).
   The host does not wrap it, so the gap stays visible. Treat sitemap URLs as
   reachable from the host until it is fixed.
+
+## Database modules
+
+All three database modules are published Contrib modules registered in
+`runtime.New`, with no wrapper or abstraction around them. `run` and `serve`
+build the same `runtime.Config`, so a Wire client gets exactly the database
+capabilities of a local run.
+
+- **SQLite** is always registered with `sqlitemodule.New(WithMemoryOnly())`.
+  It uses the pure-Go modernc.org/sqlite driver, so the build stays free of
+  cgo. The module opens `path` and file `uri` values through the operating
+  system, not through the session's Ferret filesystem. The memory-only
+  policy is therefore what keeps the rooted, read-only filesystem boundary
+  intact. It rejects both forms.
+- **PostgreSQL and Redis** are added in a second `WithModules` call only
+  when `Config.Postgres` or `Config.Redis` is set (`--enable-postgres`,
+  `--enable-redis`). Neither module offers a destination policy, and Core's
+  network policy covers HTTP only. Once registered, a program can reach any
+  server it names, including loopback, private addresses and PostgreSQL
+  unix sockets
+  ([MontFerret/contrib#173](https://github.com/MontFerret/contrib/issues/173)).
+  The host does not intercept `open`. The boundary is the opt-in flag plus
+  the environment the runner is placed in. The verification uses isolated
+  containers that share one network namespace.
+- **Credentials** arrive as session parameters. The runner never logs
+  parameters. Module errors name the user and database but not the
+  password, and a test checks this.
+
+### Database handle lifetime
+
+Connections and transactions are `runtime.Resource` values. The session
+that opened them owns them, and the VM closes them when execution ownership
+ends, on success, failure or cancellation. Closing a connection rolls back
+its open transactions. A handle the host creates and passes in as a
+parameter is borrowed: the VM uses it and never closes it.
+[sqlite_lifecycle_test.go](../internal/runtime/sqlite_lifecycle_test.go)
+and [database_lifecycle_test.go](../internal/runtime/database_lifecycle_test.go)
+check all of this through database-side evidence:
+
+- persisted rows;
+- whether a table lock can be taken;
+- `pg_stat_activity` backends tagged with `application_name`;
+- Redis `CLIENT LIST` entries tagged with `client_name`.
+
+Covered cases include explicit and implicit cleanup, cancellation during
+`pg_sleep`, `blpop` and an unbounded SQLite query, finished-transaction
+reuse, repeated runs on one engine, evaluation counts at each optimization
+level, and concurrent local and Wire sessions.
+
+One gap is recorded rather than worked around. A handle stored in an array
+or object literal is never closed
+([MontFerret/ferret#1171](https://github.com/MontFerret/ferret/issues/1171)),
+and `TestDatabaseCollectionHandleLeakIsRecorded` fails once that changes. An
+operation-local Redis timeout ends the whole session
+([MontFerret/ferret#1167](https://github.com/MontFerret/ferret/issues/1167)).
 
 ### Driver lifetime
 
@@ -165,10 +223,19 @@ runs only with `-tags browser` and fails without a browser. For tests that
 exercise ongoing work, use a cancellable query such as
 [wait.fql](../internal/runtime/testdata/wait.fql).
 
+Database examples take their connection as `@postgres` or `@redis` and a
+Redis key prefix as `@prefix`. SQLite examples need no service and get a
+case in `sqlite_examples_test.go`. PostgreSQL and Redis examples get a case
+in [database_examples_test.go](../internal/cli/database_examples_test.go),
+which runs only with `-tags database`. Check persisted state with the
+fixture's own client, not only the program's output.
+
 ## Verification
 
-`make verify` runs formatting, vet (including the browser build tag), build,
-tests and race tests without a browser or internet access.
+`make verify` runs formatting, vet (including the browser and database build
+tags), build, tests and race tests without a browser, database server or
+internet access. It includes the SQLite examples, the order-processing
+showcase and the SQLite lifecycle tests.
 
 `make verify-browser` runs
 [scripts/verify-browser.sh](../scripts/verify-browser.sh). The script:
@@ -179,3 +246,23 @@ tests and race tests without a browser or internet access.
 3. removes the browser container on exit.
 
 CI runs it as a separate job.
+
+`make verify-database` runs
+[scripts/verify-database.sh](../scripts/verify-database.sh). The script:
+1. starts the PostgreSQL and Redis images pinned by digest in
+   [scripts/database.env](../scripts/database.env), with synthetic
+   credentials and no persistent storage;
+2. runs `go test -race -tags database -run '^TestDatabase'` in a Go container
+   that shares the PostgreSQL container's network namespace (Redis joins
+   it too), so both servers are on 127.0.0.1 and nothing is published on
+   the host;
+3. removes both containers on exit.
+
+The tests poll each server for readiness for up to 60 seconds and fail if it
+never answers. Nothing is skipped. Each test creates its own
+`fe_test_<random>` database and drops only a name it created and that
+matches that pattern. Each test also reserves a `fe-test-<random>` Redis key
+prefix and deletes only keys under it. Helpers live in
+[internal/fixture/database](../internal/fixture/database). `make
+database-services` starts the same images on loopback for running the
+examples by hand. CI runs the database tests as a separate job.

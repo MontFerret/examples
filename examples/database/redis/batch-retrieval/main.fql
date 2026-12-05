@@ -1,0 +1,28 @@
+// Fetch many keys with one command. $keys... spreads a list into separate
+// arguments, so mget receives one argument per key. Run with --enable-redis
+// and --param redis=... --param prefix=demo --param 'ids=["a","b","z"]'.
+let redis = db::redis::open({ url: @redis })
+
+let prices = { a: "9.99", b: "14.50", c: "3.25" }
+let pairs = (for sku in keys(prices) sort sku return [@prefix + ":price:" + sku, prices[sku]])
+// mset takes key value key value ...; spreading the flattened pairs keeps
+// each key and each value one argument.
+let stored = query one "mset $pairs..." in redis using redis_exec with { pairs: arrays::flatten(pairs) }
+
+let requested = @ids[* return @prefix + ":price:" + .]
+let values = query "mget $keys..." in redis using redis with { keys: requested }
+
+// mget answers in request order with none for missing keys. zip the lists
+// back together in FQL.
+let rows = (for sku, i in @ids return { sku, price: values[i] == none ? none : to_float(values[i]) })
+
+// An empty spread adds no arguments, and Redis rejects mget with no keys.
+let empty = query "mget $keys..." in redis using redis with { keys: [] } on error return "mget needs at least one key"
+
+return {
+  stored,
+  found: rows[* filter .price != none],
+  missing: rows[* filter .price == none return .sku],
+  total: sum(rows[* filter .price != none return .price]),
+  empty
+}

@@ -1,0 +1,108 @@
+// Process a batch of order requests against an inventory database. Each order
+// is validated, then created with all of its stock reservations in one
+// transaction, or rejected with nothing changed.
+//
+// --param database=<sqlite uri> names an in-memory database, for example
+// "file:orders?mode=memory&cache=shared". The schema and catalog are created
+// when missing, so a second run against the same live database sees the
+// orders from the first one. --param requests=<file> names the request batch
+// beside this script, for example requests.json.
+let db = db::sqlite::open({ uri: @database })
+
+let schema = [
+  `create table if not exists products (
+     sku text primary key,
+     name text not null,
+     price_cents integer not null check (price_cents > 0),
+     stock integer not null check (stock >= 0))`,
+  `create table if not exists orders (
+     id text primary key,
+     customer text not null,
+     total_cents integer not null)`,
+  `create table if not exists order_lines (
+     order_id text not null references orders(id),
+     sku text not null references products(sku),
+     quantity integer not null check (quantity > 0),
+     price_cents integer not null,
+     primary key (order_id, sku))`
+]
+let created = (for ddl in schema return (query one ddl in db using sql_exec).rowsAffected)
+
+// insert or ignore keeps an existing catalog, including its current stock.
+let catalog = encoding::json_parse(to_string(io::fs::read("catalog.json")))
+let seeded = (
+  for p in catalog
+    return (query one `insert or ignore into products (sku, name, price_cents, stock) values (?, ?, ?, ?)`
+      in db using sql_exec with { params: [p.sku, p.name, p.priceCents, p.stock] }).rowsAffected
+)
+
+// Validation needs no transaction: it checks the shape of the request and
+// that every SKU exists. Stock is checked inside the transaction.
+func validate(request) {
+  let lines = request.lines ?? []
+  let skus = lines[*].sku
+  let known = (query `select sku from products order by sku` in db using sql)[*].sku
+  let problems = [
+    not is_string(request.orderId) or request.orderId == "" ? "orderId is required" : none,
+    not is_string(request.customer) or not (request.customer =~ "^[^@ ]+@[^@ ]+[.][^@ ]+$") ? "customer email is required" : none,
+    length(lines) == 0 ? "order has no lines" : none,
+    length(skus) != length(unique(skus)) ? "a SKU appears more than once" : none,
+    (for line in lines filter not (line.sku in known) return "unknown SKU " + line.sku)[*],
+    (for line in lines filter not is_int(line.quantity) or line.quantity <= 0 return "invalid quantity for " + line.sku)[*]
+  ]
+  return arrays::flatten(problems)[* filter . != none]
+}
+
+func place(request) {
+  let tx = db::sqlite::begin(db)
+  // The orders row comes first. A duplicate id fails here, inside the
+  // transaction, before any stock moves.
+  let header = query one `insert into orders (id, customer, total_cents) values (?, ?, 0)`
+    in tx using sql_exec with { params: [request.orderId, request.customer] }
+    on error return "duplicate order id"
+  let lines = is_string(header) ? [] : (
+    for line in request.lines
+      // A guarded decrement checks and reserves stock in one statement.
+      let reserved = query one `update products set stock = stock - ? where sku = ? and stock >= ?`
+        in tx using sql_exec with { params: [line.quantity, line.sku, line.quantity] }
+      let price = query one `select price_cents from products where sku = ?` in tx using sql with { params: [line.sku] }
+      let inserted = reserved.rowsAffected == 1
+        ? (query one `insert into order_lines (order_id, sku, quantity, price_cents) values (?, ?, ?, ?)`
+            in tx using sql_exec with { params: [request.orderId, line.sku, line.quantity, price.price_cents] }).rowsAffected
+        : 0
+      return { sku: line.sku, quantity: line.quantity, ok: inserted == 1, cents: line.quantity * price.price_cents }
+  )
+  let shortages = lines[* filter not .ok return .sku]
+  let ok = not is_string(header) and length(shortages) == 0
+  let total = sum(lines[*].cents)
+  let totalled = ok
+    ? (query one `update orders set total_cents = ? where id = ?` in tx using sql_exec with { params: [total, request.orderId] }).rowsAffected
+    : 0
+  let finished = ok ? db::sqlite::commit(tx) : db::sqlite::rollback(tx)
+  return ok
+    ? { orderId: request.orderId, status: "created", totalCents: total }
+    : { orderId: request.orderId, status: "rolled back", reasons: is_string(header) ? [header] : shortages[* return "insufficient stock for " + .] }
+}
+
+let requests = encoding::json_parse(to_string(io::fs::read(@requests)))
+
+// Orders run one after another, so each sees the stock left by the previous.
+let results = (
+  for request in requests
+    let problems = validate(request)
+    return length(problems) > 0
+      ? { orderId: request.orderId, status: "invalid", reasons: problems }
+      : place(request)
+)
+
+return {
+  results,
+  summary: (
+    for r in results
+      collect status = r.status with count into orders
+      sort status
+      return { status, orders }
+  ),
+  stock: (query `select sku, stock from products order by sku` in db using sql),
+  orders: (query `select id, customer, total_cents as totalCents from orders order by id` in db using sql)
+}

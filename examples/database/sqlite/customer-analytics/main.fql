@@ -1,0 +1,66 @@
+// Let SQL join and filter the data it owns, then group, rank and reshape the
+// rows in FQL. Pass --param minOrders=2.
+let db = db::sqlite::open({ memory: true })
+
+let ddl = [
+  `create table customers (id integer primary key, name text not null, region text not null)`,
+  `create table orders (id integer primary key, customer_id integer not null references customers(id), placed text not null, cents integer not null)`
+]
+let created = (for statement in ddl return (query one statement in db using sql_exec).rowsAffected)
+
+let customers = [
+  [1, "Ada", "North"], [2, "Brian", "South"], [3, "Chen", "North"], [4, "Dana", "East"], [5, "Eli", "South"]
+]
+let orders = [
+  [1, "2024-01-05", 12000], [1, "2024-02-11", 4550], [1, "2024-03-02", 8000],
+  [2, "2024-01-20", 3000], [2, "2024-03-15", 2500],
+  [3, "2024-02-02", 15000],
+  [5, "2024-01-08", 990], [5, "2024-02-09", 1010], [5, "2024-03-10", 1500]
+]
+let seeded = [
+  sum((for c in customers return (query one `insert into customers (id, name, region) values (?, ?, ?)` in db using sql_exec with { params: c }).rowsAffected)),
+  sum((for o in orders return (query one `insert into orders (customer_id, placed, cents) values (?, ?, ?)` in db using sql_exec with { params: o }).rowsAffected))
+]
+
+// SQL: a left join keeps customers without orders. Aggregates per customer.
+let rows = query `
+  select c.id, c.name, c.region, count(o.id) as orders, coalesce(sum(o.cents), 0) as cents, max(o.placed) as lastOrder
+  from customers c left join orders o on o.customer_id = c.id
+  group by c.id, c.name, c.region
+  order by c.id
+` in db using sql
+
+// FQL: segment, filter by a runtime threshold, and group by region.
+let segmented = (
+  for row in rows
+    return object::merge(row, {
+      spend: row.cents / 100,
+      // Parenthesize the nested branch: Core alpha.64 groups chained
+      // ternaries from the left (ferret#1172).
+      segment: row.cents >= 20000 ? "gold" : (row.cents >= 5000 ? "silver" : "bronze")
+    })
+)
+
+let regions = (
+  // segmented[*] groups a copy. Core alpha.64 overwrites a let that a grouped
+  // collect iterates (ferret#1155).
+  for row in segmented[*]
+    filter row.orders >= @minOrders
+    collect region = row.region into members = row
+    let revenue = sum(members[*].cents) / 100
+    sort revenue desc
+    return { region: region, customers: members[*].name, revenue: revenue }
+)
+
+return {
+  seeded: seeded,
+  inactive: segmented[* filter .orders == 0 return .name],
+  segments: (
+    for row in segmented[*]
+      collect segment = row.segment into names = row.name
+      sort segment
+      return { segment: segment, names: names }
+  ),
+  regions: regions,
+  topCustomer: (for row in segmented sort row.cents desc limit 1 return { name: row.name, spend: row.spend, lastOrder: row.lastOrder })[0]
+}
